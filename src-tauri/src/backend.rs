@@ -1,0 +1,369 @@
+use serde::Serialize;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::Manager;
+
+const UTAKIT_GIT_SPEC: &str = "utakit[server] @ git+https://github.com/zzzerokyute/utakit.git";
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackendInfo {
+    pub base_url: String,
+    pub status: String,
+    pub error: Option<String>,
+    pub data_dir: String,
+    pub launch_mode: String,
+}
+
+#[derive(Debug)]
+struct BackendInner {
+    info: BackendInfo,
+    child: Option<Child>,
+    data_dir: PathBuf,
+    cache_dir: PathBuf,
+    resource_dir: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+pub struct BackendManager {
+    inner: Arc<Mutex<BackendInner>>,
+}
+
+impl BackendManager {
+    pub fn new(app: &tauri::AppHandle) -> Self {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from(".kashi-data"))
+            .join("songs");
+        let cache_dir = app
+            .path()
+            .app_cache_dir()
+            .unwrap_or_else(|_| PathBuf::from(".kashi-cache"))
+            .join("models");
+        let resource_dir = app.path().resource_dir().ok();
+
+        let _ = std::fs::create_dir_all(&data_dir);
+        let _ = std::fs::create_dir_all(&cache_dir);
+
+        let info = BackendInfo {
+            base_url: String::new(),
+            status: "stopped".to_string(),
+            error: None,
+            data_dir: data_dir.to_string_lossy().to_string(),
+            launch_mode: String::new(),
+        };
+
+        Self {
+            inner: Arc::new(Mutex::new(BackendInner {
+                info,
+                child: None,
+                data_dir,
+                cache_dir,
+                resource_dir,
+            })),
+        }
+    }
+
+    pub fn info(&self) -> BackendInfo {
+        self.inner
+            .lock()
+            .map(|guard| guard.info.clone())
+            .unwrap_or_else(|_| BackendInfo {
+                base_url: String::new(),
+                status: "error".to_string(),
+                error: Some("Backend state lock poisoned".to_string()),
+                data_dir: String::new(),
+                launch_mode: String::new(),
+            })
+    }
+
+    pub fn start(&self) {
+        self.stop();
+
+        let (data_dir, cache_dir, resource_dir) = {
+            let mut guard = match self.inner.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            guard.info.status = "starting".to_string();
+            guard.info.error = None;
+            (
+                guard.data_dir.clone(),
+                guard.cache_dir.clone(),
+                guard.resource_dir.clone(),
+            )
+        };
+
+        let port = match allocate_free_port() {
+            Ok(p) => p,
+            Err(err) => {
+                self.set_error(format!("Failed to allocate local port: {err}"));
+                return;
+            }
+        };
+
+        let base_url = format!("http://127.0.0.1:{port}");
+        let (mut cmd, launch_mode) =
+            build_utakit_command(port, &data_dir, &cache_dir, resource_dir.as_deref());
+
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(err) => {
+                self.set_error(format!(
+                    "Failed to spawn utakit ({launch_mode}): {err}. Ensure `uv` is installed."
+                ));
+                return;
+            }
+        };
+
+        {
+            let mut guard = match self.inner.lock() {
+                Ok(g) => g,
+                Err(_) => return,
+            };
+            guard.child = Some(child);
+            guard.info.base_url = base_url;
+            guard.info.launch_mode = launch_mode;
+            guard.info.status = "starting".to_string();
+            guard.info.error = None;
+        }
+
+        let manager = self.clone();
+        std::thread::spawn(move || {
+            manager.probe_readiness(port);
+        });
+    }
+
+    pub fn stop(&self) {
+        if let Ok(mut guard) = self.inner.lock() {
+            if let Some(mut child) = guard.child.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            guard.info.status = "stopped".to_string();
+        }
+    }
+
+    fn set_error(&self, message: String) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.info.status = "error".to_string();
+            guard.info.error = Some(message);
+        }
+    }
+
+    fn probe_readiness(&self, port: u16) {
+        let deadline = Instant::now() + Duration::from_secs(90);
+
+        while Instant::now() < deadline {
+            {
+                let mut guard = match self.inner.lock() {
+                    Ok(g) => g,
+                    Err(_) => return,
+                };
+                if guard.info.status == "stopped" {
+                    return;
+                }
+                if let Some(child) = guard.child.as_mut() {
+                    if let Ok(Some(exit_status)) = child.try_wait() {
+                        let stderr_output = child
+                            .stderr
+                            .take()
+                            .and_then(|mut s| {
+                                let mut buf = String::new();
+                                s.read_to_string(&mut buf).ok().map(|_| buf)
+                            })
+                            .unwrap_or_default();
+                        let tail = stderr_output
+                            .lines()
+                            .rev()
+                            .take(6)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        let detail = if tail.is_empty() {
+                            format!("utakit exited early with status {exit_status}")
+                        } else {
+                            format!("utakit exited ({exit_status}): {tail}")
+                        };
+                        guard.child = None;
+                        guard.info.status = "error".to_string();
+                        guard.info.error = Some(detail);
+                        return;
+                    }
+                } else {
+                    return;
+                }
+            }
+
+            if check_http_health(port) {
+                if let Ok(mut guard) = self.inner.lock() {
+                    if guard.info.status == "starting" {
+                        guard.info.status = "ready".to_string();
+                        guard.info.error = None;
+                    }
+                }
+                return;
+            }
+
+            std::thread::sleep(Duration::from_millis(300));
+        }
+
+        self.set_error("Timed out waiting for utakit server to become ready".to_string());
+    }
+}
+
+fn allocate_free_port() -> std::io::Result<u16> {
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    Ok(listener.local_addr()?.port())
+}
+
+fn check_http_health(port: u16) -> bool {
+    let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+
+    let request = format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
+    if stream.write_all(request.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    let Ok(n) = stream.read(&mut buf) else {
+        return false;
+    };
+    if n == 0 {
+        return false;
+    }
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+}
+
+fn augmented_path() -> String {
+    let current = std::env::var("PATH").unwrap_or_default();
+    let home = std::env::var("HOME").unwrap_or_default();
+    let mut parts: Vec<String> = Vec::new();
+
+    if !home.is_empty() {
+        parts.push(format!("{home}/.local/share/mise/shims"));
+        parts.push(format!("{home}/.local/bin"));
+        parts.push(format!("{home}/.cargo/bin"));
+    }
+    parts.push("/opt/homebrew/bin".to_string());
+    parts.push("/usr/local/bin".to_string());
+    if !current.is_empty() {
+        parts.push(current);
+    }
+
+    parts.join(":")
+}
+
+fn resolve_executable(name: &str, path_env: &str) -> PathBuf {
+    for dir in std::env::split_paths(path_env) {
+        let candidate = dir.join(name);
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from(name)
+}
+
+fn build_utakit_command(
+    port: u16,
+    data_dir: &Path,
+    cache_dir: &Path,
+    resource_dir: Option<&Path>,
+) -> (Command, String) {
+    let path_env = augmented_path();
+    let port_str = port.to_string();
+    let data_dir_str = data_dir.to_string_lossy().to_string();
+
+    // 1. Bundled utakit binary / venv inside Tauri resource_dir (production bundle)
+    if let Some(res_dir) = resource_dir {
+        let bundled_candidates = [
+            res_dir.join("utakit").join("bin").join("utakit"),
+            res_dir.join("utakit").join("utakit"),
+            res_dir.join("bin").join("utakit"),
+        ];
+        for candidate in bundled_candidates {
+            if candidate.is_file() {
+                let mut cmd = Command::new(&candidate);
+                cmd.args([
+                    "serve",
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    &port_str,
+                    "--data-dir",
+                    &data_dir_str,
+                ]);
+                configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+                return (cmd, "bundled".to_string());
+            }
+        }
+    }
+
+    let uv_bin = resolve_executable("uv", &path_env);
+
+    // 2. Explicit local checkout override (for hacking on both utakit & kashi)
+    if let Ok(local_dir) = std::env::var("KASHI_UTAKIT_DIR") {
+        let trimmed = local_dir.trim();
+        if !trimmed.is_empty() && Path::new(trimmed).is_dir() {
+            let mut cmd = Command::new(&uv_bin);
+            cmd.args([
+                "run",
+                "--project",
+                trimmed,
+                "--extra",
+                "server",
+                "utakit",
+                "serve",
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &port_str,
+                "--data-dir",
+                &data_dir_str,
+            ]);
+            configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+            return (cmd, "local-project".to_string());
+        }
+    }
+
+    // 3. Direct uvx from GitHub git+https
+    let uvx_bin = resolve_executable("uvx", &path_env);
+    let mut cmd = Command::new(&uvx_bin);
+    cmd.args([
+        "--from",
+        UTAKIT_GIT_SPEC,
+        "utakit",
+        "serve",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        &port_str,
+        "--data-dir",
+        &data_dir_str,
+    ]);
+    configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+    (cmd, "uvx-git".to_string())
+}
+
+fn configure_env(cmd: &mut Command, path_env: &str, data_dir: &Path, cache_dir: &Path) {
+    cmd.env("PATH", path_env)
+        .env("UTAKIT_DATA_DIR", data_dir)
+        .env("HF_HOME", cache_dir.join("huggingface"))
+        .env("TORCH_HOME", cache_dir.join("torch"))
+        .env("XDG_CACHE_HOME", cache_dir);
+}
