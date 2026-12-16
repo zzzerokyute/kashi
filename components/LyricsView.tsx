@@ -65,25 +65,25 @@ export function LyricsView() {
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const programmaticScrollRef = useRef(false);
 
-  // Detect instrumental intro or long inter-line break (>4s)
+  // Detect instrumental intro or long inter-line break (>4s) without redundant setState calls
   const [inInstrumentalBreak, setInInstrumentalBreak] = useState(false);
+  const breakStateRef = useRef(false);
   useEffect(() => {
     const checkBreak = (t: number) => {
-      if (lines.length === 0) {
-        setInInstrumentalBreak(false);
-        return;
+      let nextBreak = false;
+      if (lines.length > 0) {
+        if (activeIdx === -1) {
+          const nextFirst = lines[0]?.start ?? 0;
+          nextBreak = nextFirst - t > 3.5;
+        } else {
+          const cur = lines[activeIdx];
+          const next = lines[activeIdx + 1];
+          nextBreak = Boolean(cur && next && t > cur.end + 0.6 && next.start - t > 3.2);
+        }
       }
-      if (activeIdx === -1) {
-        const nextFirst = lines[0]?.start ?? 0;
-        setInInstrumentalBreak(nextFirst - t > 3.5);
-        return;
-      }
-      const cur = lines[activeIdx];
-      const next = lines[activeIdx + 1];
-      if (cur && next && t > cur.end + 0.6 && next.start - t > 3.2) {
-        setInInstrumentalBreak(true);
-      } else {
-        setInInstrumentalBreak(false);
+      if (nextBreak !== breakStateRef.current) {
+        breakStateRef.current = nextBreak;
+        setInInstrumentalBreak(nextBreak);
       }
     };
 
@@ -165,15 +165,15 @@ export function LyricsView() {
             const isActive = index === activeIdx;
             const distance = activeIdx === -1 ? Math.min(index, 3) : Math.abs(index - activeIdx);
 
-            // Depth-of-field blur & opacity matching Apple Music
+            // Depth-of-field blur & opacity matching Apple Music (capped for smooth WebKit compositing)
             const blurPx =
-              userScrolling || isActive
+              userScrolling || isActive || distance > 5
                 ? 0
                 : distance === 1
-                  ? 1.4
+                  ? 1.2
                   : distance === 2
-                    ? 3.0
-                    : 5.0;
+                    ? 2.2
+                    : 3.2;
 
             const opacity = userScrolling
               ? isActive
@@ -204,8 +204,8 @@ export function LyricsView() {
             const ipaText = lyricsPrefs.showIpa ? getLineIpa(line) : null;
 
             return (
-              <div key={`${activeSong.id}-${index}`}>
-                <motion.button
+              <div key={`${activeSong.id}-${index}`} style={{ contain: "layout style" }}>
+                <button
                   ref={(el) => {
                     lineRefs.current[index] = el;
                   }}
@@ -214,24 +214,13 @@ export function LyricsView() {
                     setUserScrolling(false);
                     seek(line.start);
                   }}
-                  animate={{
+                  style={{
                     opacity,
-                    scale: isActive ? 1.02 : 0.985,
-                    filter: `blur(${blurPx}px)`,
+                    transform: isActive ? "scale(1.02)" : "scale(0.985)",
+                    filter: blurPx > 0 ? `blur(${blurPx}px)` : "none",
+                    transformOrigin: "left center",
                   }}
-                  whileHover={{
-                    opacity: isActive ? 1 : 0.88,
-                    filter: "blur(0px)",
-                    scale: isActive ? 1.02 : 1,
-                  }}
-                  transition={{
-                    type: "spring",
-                    stiffness: 260,
-                    damping: 28,
-                    mass: 0.8,
-                  }}
-                  style={{ transformOrigin: "left center" }}
-                  className="group block w-full cursor-pointer rounded-2xl px-2 py-1 text-left transition-colors focus:outline-none"
+                  className="group block w-full cursor-pointer rounded-2xl px-2 py-1 text-left transition-[transform,opacity,filter] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:!opacity-90 hover:!blur-none hover:scale-100 active:scale-[0.985] focus:outline-none"
                 >
                   {/* Primary Lyric Line */}
                   <div
@@ -292,7 +281,7 @@ export function LyricsView() {
                       </motion.div>
                     )}
                   </AnimatePresence>
-                </motion.button>
+                </button>
 
                 <AnimatePresence>
                   {inInstrumentalBreak && isActive && isPlaying && (
