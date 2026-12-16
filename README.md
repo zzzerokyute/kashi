@@ -32,22 +32,23 @@
 
 `kashi` pairs a calm, Apple Music–inspired macOS desktop interface with `utakit`'s local stem-separation and lyric-alignment engine—no remote APIs or cloud accounts required:
 
-- **Local-First `utakit` Runtime**: Tauri spawns and manages `utakit serve` locally on `127.0.0.1` via `uvx` (or a bundled venv in release builds), storing songs in your app data folder and lazily downloading ML models on first use.
-- **Liquid Glass Player & Dynamic Ambient Canvas**: Extracts dominant colors from each track's cover art to drive a slow-breathing ambient mesh background with frosted Liquid Glass controls and spring-animated cover art.
-- **Animated Line-by-Line Synced Lyrics**: Smooth focal scrolling with progressive depth-of-field blur on surrounding lines, hover de-blur, click-to-seek, manual scroll grace, and animated instrumental break dots.
+- **Instant Local Startup & Managed `utakit` Runtime**: Tauri reads existing `song.json` records and streams stems/artwork directly from disk via `kashi-media://` at launch (< 50ms) while spawning `utakit serve` in the background (via `uvx` or a bundled venv), with clean process-group teardown on exit.
+- **Liquid Glass Player & Dithered Ambient Canvas**: Extracts dominant colors from each track's cover art into a GPU-composited, dithered mesh gradient with Apple Music–proportioned Liquid Glass controls and spring-scaled cover art.
+- **Animated Line-by-Line Synced Lyrics**: Smooth focal scrolling with depth-of-field blur on surrounding lines, hover de-blur, click-to-seek, manual scroll grace, and animated instrumental break dots.
 - **Layered Pronunciation & Translations**: Switch the primary display between **Original** script and **Romaji / Pronunciation**, and reveal **Secondary Pairs**, **Translations**, and **IPA Phonetics** on demand.
-- **Dual-Stem Sing Vocal Mixer**: Plays `instrumental.wav` and `vocals.wav` in tight Web Audio sync with a real-time vocal level slider (100% down to 0% pure instrumental karaoke).
-- **Effortless Link Queueing & Native Polish**: Paste or drag-and-drop YouTube / `yt-dlp` links (`⌘V`), watch live SSE pipeline progress, export `.lrc` / `.ass` / `.vtt`, and control playback from macOS Control Center or media keys.
+- **Sample-Accurate Dual-Stem Sing Mixer**: Schedules `instrumental.wav` and `vocals.wav` via Web Audio `AudioBufferSourceNode`s locked to the same hardware clock (zero drift) with a real-time vocal level slider (100% down to 0% karaoke).
+- **Effortless Link Queueing & Native Polish**: Paste or drag-and-drop YouTube / `yt-dlp` links (`⌘V`) with instant metadata prefetching, live SSE + fallback progress tracking, `.lrc` / `.ass` / `.vtt` exports, and macOS Control Center / media key integration.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  UI["Next.js Static Export UI (React 19 + Motion)"] -->|"Tauri IPC"| Rust["Tauri 2 Backend Manager (Rust)"]
+  UI["Next.js Static Export UI (React 19 + Motion)"] -->|"Tauri IPC + kashi-media://"| Rust["Tauri 2 Backend Manager (Rust)"]
   UI -->|"HTTP + SSE (127.0.0.1)"| Server["utakit serve (FastAPI)"]
-  UI -->|"Web Audio GainNodes"| Stems["instrumental.wav + vocals.wav"]
-  Rust -->|"Spawns & health-checks"| Server
-  Server -->|"Songs"| Data["AppData/songs/<id>/song.json"]
+  UI -->|"AudioBufferSourceNode Sync"| Stems["instrumental.wav + vocals.wav"]
+  Rust -->|"Instant read & serve"| Data["AppData/songs/<id>/song.json"]
+  Rust -->|"Spawns, health-checks & tears down"| Server
+  Server -->|"Writes"| Data
   Server -->|"Lazy weights"| Cache["AppCache/models (HF / Torch)"]
 ```
 
@@ -65,23 +66,25 @@ components/
   LyricsView.tsx              Depth-of-field animated line-by-line lyrics & instrumental dots
   LibraryQueueView.tsx        Live SSE job progress cards, search & local song library
   BottomControls.tsx          Sing vocal slider, A/文 display popover & Lyrics/Library switcher
-  AddSongModal.tsx            Multi-URL paste sheet, translation picker & custom lyrics
+  AddSongModal.tsx            Multi-URL paste sheet with live track preview & translation picker
   SettingsModal.tsx           Backend diagnostics, storage usage & Finder shortcut
-  AmbientBackground.tsx       Artwork-tinted multi-orb mesh background
+  AmbientBackground.tsx       Dithered artwork-extracted mesh gradient background
   EmptyState.tsx              First-run paste prompt
 lib/
-  audio-engine.ts             Dual-stem Web Audio engine with drift correction
-  player-store.tsx            Player state, external rAF clock, Media Session & SSE listeners
+  audio-engine.ts             Sample-accurate dual-stem Web Audio engine
+  player-store.tsx            Player state, external rAF clock, Media Session & SSE/poll sync
   utakit-client.ts            Typed REST, SSE & Tauri IPC client
+  url-meta.ts                 Cached URL metadata prefetcher for paste/queue previews
   color-extract.ts            Offscreen canvas palette extractor
   format.ts                   Time, language & pipeline stage formatters
   types.ts                    utakit schema v2 & UI preference types
 src-tauri/src/
   backend.rs                  Local utakit lifecycle, real binary resolution & storage IPC
-  lib.rs                      Tauri setup, IPC handlers & clean exit teardown
+  lib.rs                      Tauri setup, kashi-media:// protocol & clean exit teardown
 scripts/
   bundle-utakit.sh            Standalone utakit + ffmpeg/crispasr bundler for release builds
 assets/
+  app-icon.png                Apple HIG 3-card Liquid Glass macOS app icon
   readme-banner.png           README banner artwork
 ```
 
