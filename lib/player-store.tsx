@@ -536,7 +536,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
           force: Boolean(options.force),
         };
         const created = await createJob(base, payload);
-        setJobs((prev) => [created, ...prev]);
+        setJobs((prev) => [created, ...prev.filter((j) => j.url !== created.url)]);
         attachJobStream(created.id, base, i === 0);
       }
 

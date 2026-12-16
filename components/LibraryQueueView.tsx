@@ -46,7 +46,22 @@ export function LibraryQueueView() {
     );
   }, [songs, query]);
 
-  const visibleJobs = useMemo(() => jobs.slice(0, 8), [jobs]);
+  const visibleJobs = useMemo(() => {
+    const songIds = new Set(songs.map((s) => s.id));
+    const sorted = [...jobs].sort((a, b) => b.created_at - a.created_at);
+    const seenUrls = new Set<string>();
+    const deduped = [];
+    for (const job of sorted) {
+      if (seenUrls.has(job.url)) continue;
+      seenUrls.add(job.url);
+      if (job.status === "completed" && job.song_id && songIds.has(job.song_id)) {
+        continue;
+      }
+      deduped.push(job);
+      if (deduped.length >= 8) break;
+    }
+    return deduped;
+  }, [jobs, songs]);
 
   return (
     <div className="flex h-full w-full flex-col px-4 pb-24 pt-10 md:px-8">
