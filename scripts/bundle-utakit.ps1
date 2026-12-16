@@ -34,8 +34,15 @@ function Copy-RealBin {
     }
 
     if (-not $Candidate -and (Get-Command mise -ErrorAction SilentlyContinue)) {
-        $MiseWhich = & mise which ($Name -replace '\.exe$','') 2>$null
-        if ($MiseWhich -and (Test-Path $MiseWhich)) { $Candidate = $MiseWhich }
+        try {
+            $PrevPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $MiseWhich = (& mise which ($Name -replace '\.exe$','') 2>$null | Select-Object -First 1)
+            $ErrorActionPreference = $PrevPref
+            if ($MiseWhich -and (Test-Path $MiseWhich)) { $Candidate = $MiseWhich }
+        } catch {
+            $ErrorActionPreference = "Stop"
+        }
     }
 
     if (-not $Candidate) {
