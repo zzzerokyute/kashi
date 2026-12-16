@@ -36,6 +36,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "resources": [
       "resources/bin/*"
@@ -49,6 +50,14 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDc5OTM3NTBGMzRGNzVFMzMKUldRelh2YzBEM1dUZVZVb1FnaE5ObHJucVdSTElSUDBjaG1sN0E5dkZWVTMyblEwZmc2bkljeDMK",
+      "endpoints": [
+        "https://github.com/zzzerokyute/kashi/releases/latest/download/latest.json"
+      ]
     }
   }
 }

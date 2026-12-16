@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { Link2, Music, Pause, Play, SkipForward } from "lucide-react";
 import { extractUrlsFromText } from "@/lib/format";
 import { PlayerProvider, usePlayer } from "@/lib/player-store";
+import { UpdaterProvider } from "@/lib/updater";
 import { songFileUrl } from "@/lib/utakit-client";
 import { AddSongModal } from "./AddSongModal";
 import { AmbientBackground } from "./AmbientBackground";
@@ -298,7 +299,9 @@ function KashiShell() {
 export function KashiApp() {
   return (
     <PlayerProvider>
-      <KashiShell />
+      <UpdaterProvider>
+        <KashiShell />
+      </UpdaterProvider>
     </PlayerProvider>
   );
 }

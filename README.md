@@ -225,19 +225,26 @@ End users do not need any pre-installed runtime tools; `utakit` and ML model wei
    pnpm run typecheck && pnpm lint && pnpm build
    cargo check --manifest-path src-tauri/Cargo.toml
    ```
-2. Stage runtime binaries and build installers on each target host (native Mac + VMPal Windows/Ubuntu VMs):
+2. Export the Tauri updater signing key (generated once via `pnpm tauri signer generate -w ~/.tauri/kashi.key --ci`, keep `~/.tauri/kashi.key` secret and backed up) and build signed installers + updater bundles (`.app.tar.gz`, `-setup.exe`, `.AppImage` + `.sig`) on each target host:
    ```bash
+   export TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/kashi.key)"
    ./scripts/bundle-utakit.sh && pnpm tauri:build:macos-arm64
    ./scripts/bundle-utakit.sh && pnpm tauri:build:linux-arm64
+   ```
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content "$HOME\.tauri\kashi.key" -Raw
    .\scripts\bundle-utakit.ps1; pnpm tauri:build:win-x64
    ```
-3. Collect the built installers into a local `dist-release/` folder, generate `SHA256SUMS`, and detach-sign the checksum manifest with GPG:
+3. Collect the built installers, updater bundles, and `.sig` files into a local `dist-release/` folder, generate the Tauri updater manifest `latest.json`, generate `SHA256SUMS`, and detach-sign the checksum manifest with GPG:
    ```bash
+   node scripts/generate-latest-json.mjs --version 0.1.0 --tag v0.1.0 --dir dist-release
    (cd dist-release && shasum -a 256 -- * > SHA256SUMS)
    gpg --armor --detach-sign dist-release/SHA256SUMS
    ```
-   > **Note**: GPG signing (`SHA256SUMS.asc`) verifies release integrity and maintainer authenticity. OS-level code signing / notarization (Apple Developer ID + `notarytool` on macOS, Authenticode on Windows) is separate and not yet enabled on alpha pre-releases.
-4. Publish (or update with `--clobber`) a GitHub pre-release directly from this machine:
+   > **Notes**:
+   > - `tauri-plugin-updater` checks `https://github.com/zzzerokyute/kashi/releases/latest/download/latest.json`, which GitHub serves from the latest **non-prerelease** release.
+   > - GPG signing (`SHA256SUMS.asc`) verifies release integrity and maintainer authenticity. OS-level code signing / notarization (Apple Developer ID + `notarytool` on macOS, Authenticode on Windows) is separate and not yet enabled on alpha pre-releases.
+4. Publish (or update with `--clobber`) a GitHub release directly from this machine:
    ```bash
    gh release create v0.1.0-alpha.1 dist-release/* \
      --target devel \

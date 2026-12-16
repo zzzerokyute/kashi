@@ -4,13 +4,17 @@ import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   CheckCircle2,
+  Download,
   FolderOpen,
   HardDrive,
+  Loader2,
+  RefreshCw,
   RotateCcw,
   X,
   XCircle,
 } from "lucide-react";
 import { usePlayer } from "@/lib/player-store";
+import { useUpdater } from "@/lib/updater";
 import type { StorageInfo } from "@/lib/types";
 import { getStorageInfo, isTauriEnvironment, openSongsFolder } from "@/lib/utakit-client";
 
@@ -47,6 +51,18 @@ export function SettingsModal() {
     defaultTranslateLang,
     setDefaultTranslateLang,
   } = usePlayer();
+
+  const {
+    status: updateStatus,
+    currentVersion,
+    availableVersion,
+    releaseNotes,
+    downloadProgress,
+    error: updateError,
+    checkForUpdates,
+    downloadAndInstall,
+    restartToUpdate,
+  } = useUpdater();
 
   const [storage, setStorage] = useState<StorageInfo | null>(null);
 
@@ -197,6 +213,109 @@ export function SettingsModal() {
                           {storage ? formatBytes(storage.modelsBytes) : "…"}
                         </span>
                       </div>
+                    </div>
+                  </div>
+
+                  <div className="h-px bg-white/10" />
+
+                  {/* App Updates */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-white/45">
+                        Updates
+                      </span>
+
+                      {updateStatus === "available" ? (
+                        <button
+                          type="button"
+                          onClick={() => void downloadAndInstall()}
+                          className="flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+                        >
+                          <Download className="h-3 w-3" />
+                          <span>Download &amp; Install</span>
+                        </button>
+                      ) : updateStatus === "ready-to-restart" ? (
+                        <button
+                          type="button"
+                          onClick={() => void restartToUpdate()}
+                          className="flex items-center gap-1.5 rounded-full bg-emerald-400 px-3 py-1 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          <span>Restart &amp; Update</span>
+                        </button>
+                      ) : updateStatus === "checking" || updateStatus === "downloading" ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/60"
+                        >
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                          <span>
+                            {updateStatus === "checking" ? "Checking…" : "Downloading…"}
+                          </span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => void checkForUpdates({ silent: false })}
+                          className="flex items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium text-white/80 transition-colors hover:bg-white/18 hover:text-white"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          <span>Check for Updates</span>
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="space-y-2 rounded-2xl bg-white/[0.05] p-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="font-medium text-white/90">
+                          Kashi {currentVersion ? `v${currentVersion}` : "…"}
+                        </span>
+                        <span
+                          className={`truncate text-[11px] font-medium ${
+                            updateStatus === "error"
+                              ? "text-red-300"
+                              : updateStatus === "available"
+                                ? "text-sky-300"
+                                : updateStatus === "up-to-date" ||
+                                    updateStatus === "ready-to-restart"
+                                  ? "text-emerald-300"
+                                  : "text-white/60"
+                          }`}
+                          title={updateError ?? undefined}
+                        >
+                          {updateStatus === "checking"
+                            ? "Checking for updates…"
+                            : updateStatus === "available" && availableVersion
+                              ? `v${availableVersion} available`
+                              : updateStatus === "up-to-date"
+                                ? "Up to date"
+                                : updateStatus === "downloading"
+                                  ? downloadProgress != null
+                                    ? `Downloading ${downloadProgress}%`
+                                    : "Downloading…"
+                                  : updateStatus === "ready-to-restart"
+                                    ? "Ready to restart"
+                                    : updateStatus === "error"
+                                      ? updateError || "Update failed"
+                                      : "Automatic checks enabled"}
+                        </span>
+                      </div>
+
+                      {updateStatus === "downloading" && (
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/15">
+                          <div
+                            className="h-full rounded-full bg-white transition-[width] duration-150"
+                            style={{ width: `${downloadProgress ?? 15}%` }}
+                          />
+                        </div>
+                      )}
+
+                      {updateStatus === "available" && releaseNotes && (
+                        <div className="max-h-24 overflow-y-auto whitespace-pre-wrap rounded-xl bg-black/25 p-2.5 text-[11px] leading-relaxed text-white/70">
+                          {releaseNotes}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </>

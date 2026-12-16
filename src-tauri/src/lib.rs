@@ -64,6 +64,7 @@ fn content_type_for_name(filename: &str) -> &'static str {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_process::init())
         .register_uri_scheme_protocol("kashi-media", |ctx, request| {
             let uri_path = request.uri().path();
             let segments: Vec<&str> = uri_path.trim_start_matches('/').split('/').collect();
@@ -96,6 +97,10 @@ pub fn run() {
                         .build(),
                 )?;
             }
+
+            #[cfg(desktop)]
+            app.handle()
+                .plugin(tauri_plugin_updater::Builder::new().build())?;
 
             let manager = BackendManager::new(app.handle());
             manager.start();

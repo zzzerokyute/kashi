@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import { motion } from "motion/react";
 import {
   AlertCircle,
+  Download,
   Loader2,
   Maximize2,
   Minimize2,
@@ -13,8 +14,10 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  X,
 } from "lucide-react";
 import { usePlayer } from "@/lib/player-store";
+import { useUpdater } from "@/lib/updater";
 import { isMacPlatform, isTauriEnvironment } from "@/lib/utakit-client";
 
 const noopSubscribe = () => () => {};
@@ -33,6 +36,14 @@ export function TopBar() {
     setSettingsOpen,
     restartBackend,
   } = usePlayer();
+  const {
+    status: updateStatus,
+    availableVersion,
+    downloadProgress,
+    dismissed: updateDismissed,
+    dismissBanner,
+    restartToUpdate,
+  } = useUpdater();
 
   const isMac = useSyncExternalStore(noopSubscribe, isMacPlatform, () => true);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -182,14 +193,60 @@ export function TopBar() {
             className="glass-pill flex h-8 items-center gap-1.5 rounded-full border-amber-300/30 bg-amber-500/15 px-3.5 text-[11px] font-medium text-amber-100"
           >
             <AlertCircle className="h-3 w-3 text-amber-300" />
-            <span>
-              Missing{" "}
-              {!health.environment.ffmpeg_available && !health.environment.crispasr_available
-                ? "ffmpeg & crispasr"
-                : !health.environment.ffmpeg_available
-                  ? "ffmpeg"
-                  : "crispasr"}
+              <span>
+                Missing{" "}
+                {!health.environment.ffmpeg_available && !health.environment.crispasr_available
+                  ? "ffmpeg & crispasr"
+                  : !health.environment.ffmpeg_available
+                    ? "ffmpeg"
+                    : "crispasr"}
+              </span>
+            </button>
+          )}
+
+        {updateStatus === "available" && availableVersion && !updateDismissed && (
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="glass-pill flex h-8 items-center gap-1 rounded-full pl-3 pr-1.5 text-[11px] font-medium text-white/90"
+          >
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="flex items-center gap-1.5 text-white/85 transition-colors hover:text-white"
+              title={`Update to Kashi v${availableVersion}`}
+            >
+              <Download className="h-3 w-3 text-sky-300" />
+              <span>Update v{availableVersion}</span>
+            </button>
+            <button
+              type="button"
+              onClick={dismissBanner}
+              aria-label="Dismiss update notification"
+              className="flex h-5 w-5 items-center justify-center rounded-full text-white/55 transition-colors hover:bg-white/15 hover:text-white"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </motion.div>
+        )}
+
+        {updateStatus === "downloading" && (
+          <div className="glass-pill flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-white/85">
+            <Loader2 className="h-3 w-3 animate-spin text-sky-300" />
+            <span className="tabular-nums">
+              Updating{downloadProgress != null ? ` ${downloadProgress}%` : "…"}
             </span>
+          </div>
+        )}
+
+        {updateStatus === "ready-to-restart" && (
+          <button
+            type="button"
+            onClick={() => void restartToUpdate()}
+            className="glass-pill flex h-8 items-center gap-1.5 rounded-full border-emerald-300/30 bg-emerald-500/15 px-3.5 text-[11px] font-medium text-emerald-100 transition-colors hover:bg-emerald-500/25"
+          >
+            <RotateCcw className="h-3 w-3 text-emerald-300" />
+            <span>Restart to update</span>
           </button>
         )}
       </div>
