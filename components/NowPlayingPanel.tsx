@@ -166,10 +166,9 @@ export function NowPlayingPanel() {
     });
   };
 
-  const thumbUrl =
-    activeSong?.files.thumbnail && backend.baseUrl
-      ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
-      : null;
+  const thumbUrl = activeSong?.files.thumbnail
+    ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail) || null
+    : null;
 
   const isFav = activeSongId ? favorites.has(activeSongId) : false;
 

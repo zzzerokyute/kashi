@@ -61,6 +61,17 @@ export async function openSongsFolder(): Promise<void> {
   await invoke("open_data_dir");
 }
 
+export async function listLocalSongs(): Promise<SongSummary[]> {
+  if (!isTauriEnvironment()) return [];
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<SongSummary[]>("list_local_songs");
+}
+
+export async function getLocalSong(songId: string): Promise<Song> {
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<Song>("get_local_song", { songId });
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, init);
   if (!response.ok) {
@@ -89,6 +100,10 @@ export function getSong(baseUrl: string, songId: string): Promise<Song> {
 }
 
 export function songFileUrl(baseUrl: string, songId: string, filename: string): string {
+  if (isTauriEnvironment()) {
+    return `kashi-media://localhost/${encodeURIComponent(songId)}/${encodeURIComponent(filename)}`;
+  }
+  if (!baseUrl) return "";
   return `${baseUrl}/songs/${encodeURIComponent(songId)}/files/${encodeURIComponent(filename)}`;
 }
 

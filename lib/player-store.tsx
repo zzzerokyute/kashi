@@ -30,9 +30,11 @@ import {
   exportSong,
   getHealth,
   getJob,
+  getLocalSong,
   getSong,
   isTauriEnvironment,
   listJobs,
+  listLocalSongs,
   listSongs,
   resolveBackendInfo,
   restartTauriBackend,
@@ -58,6 +60,7 @@ const DEFAULT_LYRICS_PREFS: LyricsDisplayPrefs = {
 interface PlayerContextValue {
   backend: BackendInfo;
   health: HealthResponse | null;
+  libraryLoaded: boolean;
   songs: SongSummary[];
   activeSong: Song | null;
   activeSongId: string | null;
@@ -211,6 +214,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     launchMode: "",
   });
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [songs, setSongs] = useState<SongSummary[]>([]);
   const [activeSongId, setActiveSongId] = useState<string | null>(null);
   const [activeSong, setActiveSong] = useState<Song | null>(null);
@@ -334,6 +338,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         listJobs(base).catch(() => [] as JobRecord[]),
       ]);
       setSongs(fetchedSongs);
+      setLibraryLoaded(true);
       setJobs(fetchedJobs);
       for (const job of fetchedJobs.slice(0, 8)) {
         ensureUrlMeta(job.url);
@@ -342,6 +347,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // ignore transient network errors
     }
   }, [backend.baseUrl, ensureUrlMeta]);
+
+  // Instant local library hydration on Tauri mount (<5ms, before utakit finishes booting)
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    let cancelled = false;
+    void listLocalSongs()
+      .then((localSongs) => {
+        if (cancelled) return;
+        setSongs((prev) => (prev.length > 0 ? prev : localSongs));
+        setLibraryLoaded(true);
+      })
+      .catch(() => {
+        if (!cancelled) setLibraryLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Poll Tauri backend status until ready
   useEffect(() => {
@@ -388,14 +411,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   const playSongById = useCallback(
     async (songId: string, autoplay = true) => {
-      if (!backend.baseUrl || !engineRef.current) return;
+      if ((!backend.baseUrl && !isTauriEnvironment()) || !engineRef.current) return;
       setActiveSongId(songId);
       setIsLoadingAudio(true);
 
       try {
         let song = songCacheRef.current.get(songId);
         if (!song) {
-          song = await getSong(backend.baseUrl, songId);
+          song = isTauriEnvironment()
+            ? await getLocalSong(songId)
+            : await getSong(backend.baseUrl, songId);
           songCacheRef.current.set(songId, song);
         }
         setActiveSong(song);
@@ -436,7 +461,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // Auto-select first song on initial library load if none is active
   useEffect(() => {
-    if (!activeSongId && songs.length > 0 && backend.status === "ready") {
+    if (!activeSongId && songs.length > 0 && (isTauriEnvironment() || backend.status === "ready")) {
       void playSongById(songs[0].id, false);
     }
   }, [songs, activeSongId, backend.status, playSongById]);
@@ -776,10 +801,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
     const ms = navigator.mediaSession;
     if (activeSong) {
-      const thumbUrl =
-        activeSong.files.thumbnail && backend.baseUrl
-          ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
-          : null;
+      const thumbUrl = activeSong.files.thumbnail
+        ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail) || null
+        : null;
       ms.metadata = new MediaMetadata({
         title: activeSong.title,
         artist: activeSong.artist || "Unknown Artist",
@@ -834,6 +858,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     () => ({
       backend,
       health,
+      libraryLoaded,
       songs,
       activeSong,
       activeSongId,
@@ -887,6 +912,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [
       backend,
       health,
+      libraryLoaded,
       songs,
       activeSong,
       activeSongId,

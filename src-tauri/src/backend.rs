@@ -252,6 +252,86 @@ impl BackendManager {
         Ok(())
     }
 
+    pub fn list_local_songs(&self) -> Vec<serde_json::Value> {
+        let Ok(data_dir) = self.inner.lock().map(|g| g.data_dir.clone()) else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(&data_dir) else {
+            return Vec::new();
+        };
+
+        let mut dirs: Vec<PathBuf> = entries
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        dirs.sort();
+
+        let mut summaries = Vec::new();
+        for dir in dirs {
+            let record = dir.join("song.json");
+            let Ok(raw) = std::fs::read_to_string(&record) else {
+                continue;
+            };
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            if val.get("schema_version").and_then(|v| v.as_i64()) != Some(2) {
+                continue;
+            }
+            let Some(id) = val.get("id").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(title) = val.get("title").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            let Some(files) = val.get("files") else {
+                continue;
+            };
+            summaries.push(serde_json::json!({
+                "id": id,
+                "title": title,
+                "artist": val.get("artist").cloned().unwrap_or(serde_json::Value::Null),
+                "album": val.get("album").cloned().unwrap_or(serde_json::Value::Null),
+                "duration": val.get("duration").cloned().unwrap_or(serde_json::Value::Null),
+                "language": val.get("language").cloned().unwrap_or(serde_json::Value::Null),
+                "files": files,
+            }));
+        }
+        summaries
+    }
+
+    pub fn get_local_song(&self, song_id: &str) -> Result<serde_json::Value, String> {
+        let trimmed = song_id.trim();
+        if !is_safe_segment(trimmed) {
+            return Err("Invalid song id".to_string());
+        }
+        let data_dir = self
+            .inner
+            .lock()
+            .map(|g| g.data_dir.clone())
+            .map_err(|_| "Backend state lock poisoned".to_string())?;
+        let record = data_dir.join(trimmed).join("song.json");
+        let raw = std::fs::read_to_string(&record)
+            .map_err(|e| format!("Failed to read song.json: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid song.json: {e}"))
+    }
+
+    pub fn resolve_local_file(&self, song_id: &str, filename: &str) -> Option<PathBuf> {
+        let id = song_id.trim();
+        let name = filename.trim();
+        if !is_safe_segment(id) || !is_safe_segment(name) {
+            return None;
+        }
+        let data_dir = self.inner.lock().ok().map(|g| g.data_dir.clone())?;
+        let target = data_dir.join(id).join(name);
+        if target.is_file() {
+            Some(target)
+        } else {
+            None
+        }
+    }
+
     fn set_error(&self, message: String) {
         if let Ok(mut guard) = self.inner.lock() {
             guard.info.status = "error".to_string();
@@ -347,6 +427,14 @@ fn terminate_process_tree(child: &mut Child) {
 
     let _ = child.kill();
     let _ = child.wait();
+}
+
+fn is_safe_segment(value: &str) -> bool {
+    !value.is_empty()
+        && value != "."
+        && value != ".."
+        && !value.contains('/')
+        && !value.contains('\\')
 }
 
 fn allocate_free_port() -> std::io::Result<u16> {

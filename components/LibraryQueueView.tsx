@@ -116,10 +116,9 @@ export function LibraryQueueView() {
                     : undefined;
                   const meta = urlMetaMap[job.url];
                   const displayTitle = matchedSong?.title || meta?.title || job.url;
-                  const displayThumb =
-                    matchedSong?.files.thumbnail && backend.baseUrl
-                      ? songFileUrl(backend.baseUrl, matchedSong.id, matchedSong.files.thumbnail)
-                      : meta?.thumbnailUrl || null;
+                  const displayThumb = matchedSong?.files.thumbnail
+                    ? songFileUrl(backend.baseUrl, matchedSong.id, matchedSong.files.thumbnail) || null
+                    : meta?.thumbnailUrl || null;
 
                   return (
                     <motion.div
@@ -229,10 +228,9 @@ export function LibraryQueueView() {
             filteredSongs.map((song) => {
               const isCurrent = song.id === activeSongId;
               const isFav = favorites.has(song.id);
-              const thumbUrl =
-                song.files.thumbnail && backend.baseUrl
-                  ? songFileUrl(backend.baseUrl, song.id, song.files.thumbnail)
-                  : null;
+              const thumbUrl = song.files.thumbnail
+                ? songFileUrl(backend.baseUrl, song.id, song.files.thumbnail) || null
+                : null;
 
               return (
                 <motion.div

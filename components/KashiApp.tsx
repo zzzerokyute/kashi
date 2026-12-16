@@ -19,6 +19,7 @@ import { TopBar } from "./TopBar";
 function KashiShell() {
   const {
     backend,
+    libraryLoaded,
     songs,
     activeSong,
     isPlaying,
@@ -133,11 +134,11 @@ function KashiShell() {
     }
   };
 
-  const showEmptyState = songs.length === 0 && !activeSong && rightView === "lyrics";
-  const miniThumbUrl =
-    activeSong?.files.thumbnail && backend.baseUrl
-      ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
-      : null;
+  const showEmptyState =
+    libraryLoaded && songs.length === 0 && !activeSong && rightView === "lyrics";
+  const miniThumbUrl = activeSong?.files.thumbnail
+    ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail) || null
+    : null;
 
   return (
     <div
