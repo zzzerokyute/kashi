@@ -24,10 +24,12 @@ export function LibraryQueueView() {
     activeSongId,
     isPlaying,
     favorites,
+    defaultTranslateLang,
     playSongById,
     toggleFavorite,
     setRightView,
     openAddModal,
+    submitUrls,
   } = usePlayer();
 
   const [query, setQuery] = useState("");
@@ -80,7 +82,7 @@ export function LibraryQueueView() {
         />
       </div>
 
-      <div className="subtle-scrollbar mt-4 flex-1 space-y-5 overflow-y-auto pr-1">
+      <div className="subtle-scrollbar mt-4 flex-1 space-y-5 overflow-y-auto overflow-x-hidden pr-1">
         {/* Processing Jobs */}
         <AnimatePresence initial={false}>
           {visibleJobs.length > 0 && (
@@ -142,11 +144,30 @@ export function LibraryQueueView() {
                             Play
                           </button>
                         )}
+                        {isFailed && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void submitUrls([job.url], {
+                                translateTo: defaultTranslateLang || null,
+                                force: true,
+                              })
+                            }
+                            className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white hover:bg-white/25"
+                          >
+                            Retry
+                          </button>
+                        )}
                       </div>
 
-                      <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/55">
-                        <span>{isFailed ? job.error || "Processing failed" : stageLabel}</span>
-                        {isRunning && <span className="tabular-nums">{pct}%</span>}
+                      <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-white/55">
+                        <span
+                          className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] line-clamp-3"
+                          title={isFailed ? job.error || "Processing failed" : stageLabel}
+                        >
+                          {isFailed ? job.error || "Processing failed" : stageLabel}
+                        </span>
+                        {isRunning && <span className="shrink-0 tabular-nums">{pct}%</span>}
                       </div>
 
                       {isRunning && (

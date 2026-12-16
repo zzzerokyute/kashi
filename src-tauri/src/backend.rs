@@ -308,7 +308,7 @@ fn build_utakit_command(
                     "--data-dir",
                     &data_dir_str,
                 ]);
-                configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+                configure_env(&mut cmd, &path_env, data_dir, cache_dir, resource_dir);
                 return (cmd, "bundled".to_string());
             }
         }
@@ -336,7 +336,7 @@ fn build_utakit_command(
                 "--data-dir",
                 &data_dir_str,
             ]);
-            configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+            configure_env(&mut cmd, &path_env, data_dir, cache_dir, resource_dir);
             return (cmd, "local-project".to_string());
         }
     }
@@ -356,12 +356,98 @@ fn build_utakit_command(
         "--data-dir",
         &data_dir_str,
     ]);
-    configure_env(&mut cmd, &path_env, data_dir, cache_dir);
+    configure_env(&mut cmd, &path_env, data_dir, cache_dir, resource_dir);
     (cmd, "uvx-git".to_string())
 }
 
-fn configure_env(cmd: &mut Command, path_env: &str, data_dir: &Path, cache_dir: &Path) {
-    cmd.env("PATH", path_env)
+fn resolve_tool_binary(
+    tool_name: &str,
+    mise_dir_name: &str,
+    sub_path: &str,
+    resource_dir: Option<&Path>,
+    path_env: &str,
+) -> Option<PathBuf> {
+    if let Some(res_dir) = resource_dir {
+        let bundled = res_dir.join("bin").join(tool_name);
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+    }
+
+    if let Ok(home) = std::env::var("HOME") {
+        let installs_root = PathBuf::from(&home)
+            .join(".local/share/mise/installs")
+            .join(mise_dir_name);
+        if installs_root.is_dir() {
+            let latest_candidate = installs_root.join("latest").join(sub_path);
+            if latest_candidate.is_file() {
+                return Some(latest_candidate);
+            }
+            if let Ok(entries) = std::fs::read_dir(&installs_root) {
+                let mut candidates: Vec<PathBuf> = entries
+                    .filter_map(|e| e.ok())
+                    .map(|e| e.path().join(sub_path))
+                    .filter(|p| p.is_file())
+                    .collect();
+                candidates.sort();
+                if let Some(best) = candidates.pop() {
+                    return Some(best);
+                }
+            }
+        }
+    }
+
+    for dir in std::env::split_paths(path_env) {
+        if dir.to_string_lossy().contains(".local/share/mise/shims") {
+            continue;
+        }
+        let candidate = dir.join(tool_name);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+
+    None
+}
+
+fn configure_env(
+    cmd: &mut Command,
+    path_env: &str,
+    data_dir: &Path,
+    cache_dir: &Path,
+    resource_dir: Option<&Path>,
+) {
+    let crispasr_bin = resolve_tool_binary(
+        "crispasr",
+        "github-crisp-strobe-crisp-asr",
+        "crispasr",
+        resource_dir,
+        path_env,
+    );
+    let ffmpeg_bin = resolve_tool_binary(
+        "ffmpeg",
+        "ffmpeg",
+        "bin/ffmpeg",
+        resource_dir,
+        path_env,
+    );
+
+    let mut effective_path_parts: Vec<String> = Vec::new();
+    if let Some(ref bin) = ffmpeg_bin {
+        if let Some(parent) = bin.parent() {
+            effective_path_parts.push(parent.to_string_lossy().to_string());
+        }
+        cmd.env("UTAKIT_FFMPEG", bin);
+    }
+    if let Some(ref bin) = crispasr_bin {
+        if let Some(parent) = bin.parent() {
+            effective_path_parts.push(parent.to_string_lossy().to_string());
+        }
+        cmd.env("UTAKIT_CRISPASR", bin);
+    }
+    effective_path_parts.push(path_env.to_string());
+
+    cmd.env("PATH", effective_path_parts.join(":"))
         .env("UTAKIT_DATA_DIR", data_dir)
         .env("HF_HOME", cache_dir.join("huggingface"))
         .env("TORCH_HOME", cache_dir.join("torch"))
