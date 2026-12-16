@@ -53,8 +53,15 @@ function InstrumentalDots() {
 }
 
 export function LyricsView() {
-  const { activeSong, lyricsPrefs, seek, isPlaying, getTimeSnapshot, subscribeTime } =
-    usePlayer();
+  const {
+    activeSong,
+    lyricsPrefs,
+    seek,
+    isPlaying,
+    togglePlay,
+    getTimeSnapshot,
+    subscribeTime,
+  } = usePlayer();
 
   const lines = useMemo(() => activeSong?.lines ?? [], [activeSong?.lines]);
   const activeIdx = useActiveLineIndex(lines);
@@ -91,14 +98,17 @@ export function LyricsView() {
     return subscribeTime(({ currentTime }) => checkBreak(currentTime));
   }, [lines, activeIdx, getTimeSnapshot, subscribeTime]);
 
-  // Smoothly scroll active line into the upper-middle focal zone (~32% from top)
-  useEffect(() => {
-    if (userScrolling || activeIdx < 0) return;
+  // Smoothly scroll active line into the upper-middle focal zone (~28% from top)
+  const scrollToLine = (idx: number) => {
     const container = containerRef.current;
-    const target = lineRefs.current[activeIdx];
+    const target = lineRefs.current[idx];
     if (!container || !target) return;
 
-    const targetTop = target.offsetTop - container.clientHeight * 0.28;
+    const containerRect = container.getBoundingClientRect();
+    const targetRect = target.getBoundingClientRect();
+    const targetTop =
+      targetRect.top - containerRect.top + container.scrollTop - container.clientHeight * 0.28;
+
     programmaticScrollRef.current = true;
     container.scrollTo({
       top: Math.max(0, targetTop),
@@ -108,7 +118,15 @@ export function LyricsView() {
     const resetTimer = setTimeout(() => {
       programmaticScrollRef.current = false;
     }, 550);
-    return () => clearTimeout(resetTimer);
+    return resetTimer;
+  };
+
+  useEffect(() => {
+    if (userScrolling || activeIdx < 0) return;
+    const resetTimer = scrollToLine(activeIdx);
+    return () => {
+      if (resetTimer) clearTimeout(resetTimer);
+    };
   }, [activeIdx, userScrolling, lyricsPrefs.primary, lyricsPrefs.showSecondaryPair, lyricsPrefs.showTranslation, lyricsPrefs.showIpa]);
 
   const handleUserScroll = () => {
@@ -211,8 +229,16 @@ export function LyricsView() {
                   }}
                   type="button"
                   onClick={() => {
+                    if (scrollTimerRef.current) {
+                      clearTimeout(scrollTimerRef.current);
+                      scrollTimerRef.current = null;
+                    }
                     setUserScrolling(false);
                     seek(line.start);
+                    if (!isPlaying) {
+                      void togglePlay();
+                    }
+                    scrollToLine(index);
                   }}
                   style={{
                     opacity,

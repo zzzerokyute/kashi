@@ -941,13 +941,14 @@ export function findActiveLineIndex(lines: LyricLine[], time: number): number {
   if (lines.length === 0) return -1;
   // Slight anticipation offset (80ms) feels snappier for lyrics
   const t = time + 0.08;
+  if (t < lines[0].start) return -1;
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     if (t >= line.start && t <= line.end) {
       return i;
     }
     if (t < line.start) {
-      return -1;
+      return i - 1;
     }
   }
   return lines.length - 1;

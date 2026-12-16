@@ -317,6 +317,7 @@ export class StemAudioEngine {
 
     this.isPlaying = true;
     this.error = null;
+    this.emitTime(true);
     this.startTicker();
     this.emitState();
   }
