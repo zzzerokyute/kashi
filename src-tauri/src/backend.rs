@@ -130,6 +130,12 @@ impl BackendManager {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x08000000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
 
         let child = match cmd.spawn() {
             Ok(c) => c,
@@ -425,6 +431,17 @@ fn terminate_process_tree(child: &mut Child) {
         let _ = Command::new("kill").args(["-KILL", &pgid]).status();
     }
 
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let pid = child.id().to_string();
+        let _ = Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -482,30 +499,75 @@ fn check_http_health(port: u16) -> bool {
     head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
 }
 
+fn join_paths_os(dirs: &[PathBuf]) -> std::ffi::OsString {
+    std::env::join_paths(dirs).unwrap_or_else(|_| {
+        let sep = if cfg!(windows) { ";" } else { ":" };
+        dirs.iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join(sep)
+            .into()
+    })
+}
+
 fn augmented_path() -> String {
-    let current = std::env::var("PATH").unwrap_or_default();
-    let home = std::env::var("HOME").unwrap_or_default();
-    let mut parts: Vec<String> = Vec::new();
+    let mut dirs: Vec<PathBuf> = Vec::new();
 
-    if !home.is_empty() {
-        parts.push(format!("{home}/.local/share/mise/shims"));
-        parts.push(format!("{home}/.local/bin"));
-        parts.push(format!("{home}/.cargo/bin"));
-    }
-    parts.push("/opt/homebrew/bin".to_string());
-    parts.push("/usr/local/bin".to_string());
-    if !current.is_empty() {
-        parts.push(current);
+    #[cfg(unix)]
+    {
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                let h = PathBuf::from(&home);
+                dirs.push(h.join(".local/share/mise/shims"));
+                dirs.push(h.join(".local/bin"));
+                dirs.push(h.join(".cargo/bin"));
+            }
+        }
+        dirs.push(PathBuf::from("/opt/homebrew/bin"));
+        dirs.push(PathBuf::from("/usr/local/bin"));
     }
 
-    parts.join(":")
+    #[cfg(windows)]
+    {
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            if !profile.is_empty() {
+                let p = PathBuf::from(&profile);
+                dirs.push(p.join(".local").join("bin"));
+                dirs.push(p.join(".cargo").join("bin"));
+            }
+        }
+        if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+            if !local_app.is_empty() {
+                let l = PathBuf::from(&local_app);
+                dirs.push(l.join("mise").join("shims"));
+                dirs.push(l.join("Programs"));
+            }
+        }
+    }
+
+    if let Some(current) = std::env::var_os("PATH") {
+        dirs.extend(std::env::split_paths(&current));
+    }
+
+    join_paths_os(&dirs).to_string_lossy().into_owned()
 }
 
 fn resolve_executable(name: &str, path_env: &str) -> PathBuf {
+    #[cfg(windows)]
+    let candidates: Vec<String> = vec![
+        format!("{name}.exe"),
+        format!("{name}.cmd"),
+        name.to_string(),
+    ];
+    #[cfg(not(windows))]
+    let candidates: Vec<String> = vec![name.to_string()];
+
     for dir in std::env::split_paths(path_env) {
-        let candidate = dir.join(name);
-        if candidate.is_file() {
-            return candidate;
+        for cand_name in &candidates {
+            let candidate = dir.join(cand_name);
+            if candidate.is_file() {
+                return candidate;
+            }
         }
     }
     PathBuf::from(name)
@@ -523,6 +585,13 @@ fn build_utakit_command(
 
     // 1. Bundled utakit binary / venv inside Tauri resource_dir (production bundle)
     if let Some(res_dir) = resource_dir {
+        #[cfg(windows)]
+        let bundled_candidates = [
+            res_dir.join("utakit").join("Scripts").join("utakit.exe"),
+            res_dir.join("utakit").join("utakit.exe"),
+            res_dir.join("bin").join("utakit.exe"),
+        ];
+        #[cfg(not(windows))]
         let bundled_candidates = [
             res_dir.join("utakit").join("bin").join("utakit"),
             res_dir.join("utakit").join("utakit"),
@@ -592,6 +661,23 @@ fn build_utakit_command(
     (cmd, "uvx-git".to_string())
 }
 
+fn mise_installs_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    #[cfg(unix)]
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            roots.push(PathBuf::from(home).join(".local/share/mise/installs"));
+        }
+    }
+    #[cfg(windows)]
+    if let Ok(local_app) = std::env::var("LOCALAPPDATA") {
+        if !local_app.is_empty() {
+            roots.push(PathBuf::from(local_app).join("mise").join("installs"));
+        }
+    }
+    roots
+}
+
 fn resolve_tool_binary(
     tool_name: &str,
     mise_dir_name: &str,
@@ -599,26 +685,34 @@ fn resolve_tool_binary(
     resource_dir: Option<&Path>,
     path_env: &str,
 ) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let exe_name = format!("{tool_name}.exe");
+    #[cfg(not(windows))]
+    let exe_name = tool_name.to_string();
+
+    #[cfg(windows)]
+    let sub_rel = format!("{sub_path}.exe");
+    #[cfg(not(windows))]
+    let sub_rel = sub_path.to_string();
+
     if let Some(res_dir) = resource_dir {
-        let bundled = res_dir.join("bin").join(tool_name);
+        let bundled = res_dir.join("bin").join(&exe_name);
         if bundled.is_file() {
             return Some(bundled);
         }
     }
 
-    if let Ok(home) = std::env::var("HOME") {
-        let installs_root = PathBuf::from(&home)
-            .join(".local/share/mise/installs")
-            .join(mise_dir_name);
+    for installs_base in mise_installs_roots() {
+        let installs_root = installs_base.join(mise_dir_name);
         if installs_root.is_dir() {
-            let latest_candidate = installs_root.join("latest").join(sub_path);
+            let latest_candidate = installs_root.join("latest").join(&sub_rel);
             if latest_candidate.is_file() {
                 return Some(latest_candidate);
             }
             if let Ok(entries) = std::fs::read_dir(&installs_root) {
                 let mut candidates: Vec<PathBuf> = entries
                     .filter_map(|e| e.ok())
-                    .map(|e| e.path().join(sub_path))
+                    .map(|e| e.path().join(&sub_rel))
                     .filter(|p| p.is_file())
                     .collect();
                 candidates.sort();
@@ -630,10 +724,11 @@ fn resolve_tool_binary(
     }
 
     for dir in std::env::split_paths(path_env) {
-        if dir.to_string_lossy().contains(".local/share/mise/shims") {
+        let dir_str = dir.to_string_lossy().to_ascii_lowercase();
+        if dir_str.contains("mise/shims") || dir_str.contains("mise\\shims") {
             continue;
         }
-        let candidate = dir.join(tool_name);
+        let candidate = dir.join(&exe_name);
         if candidate.is_file() {
             return Some(candidate);
         }
@@ -664,22 +759,22 @@ fn configure_env(
         path_env,
     );
 
-    let mut effective_path_parts: Vec<String> = Vec::new();
+    let mut effective_dirs: Vec<PathBuf> = Vec::new();
     if let Some(ref bin) = ffmpeg_bin {
         if let Some(parent) = bin.parent() {
-            effective_path_parts.push(parent.to_string_lossy().to_string());
+            effective_dirs.push(parent.to_path_buf());
         }
         cmd.env("UTAKIT_FFMPEG", bin);
     }
     if let Some(ref bin) = crispasr_bin {
         if let Some(parent) = bin.parent() {
-            effective_path_parts.push(parent.to_string_lossy().to_string());
+            effective_dirs.push(parent.to_path_buf());
         }
         cmd.env("UTAKIT_CRISPASR", bin);
     }
-    effective_path_parts.push(path_env.to_string());
+    effective_dirs.extend(std::env::split_paths(path_env));
 
-    cmd.env("PATH", effective_path_parts.join(":"))
+    cmd.env("PATH", join_paths_os(&effective_dirs))
         .env("UTAKIT_DATA_DIR", data_dir)
         .env("HF_HOME", cache_dir.join("huggingface"))
         .env("TORCH_HOME", cache_dir.join("torch"))
