@@ -68,9 +68,28 @@ export function LyricsView() {
 
   const containerRef = useRef<HTMLDivElement>(null);
   const lineRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  const [userScrolling, setUserScrolling] = useState(false);
+  const [userScrollingSongId, setUserScrollingSongId] = useState<string | null>(null);
+  const userScrolling = Boolean(activeSong?.id && userScrollingSongId === activeSong.id);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const programmaticScrollRef = useRef(false);
+  const lastTimeRef = useRef(0);
+
+  // Smoothly scroll to top (used when restarting a song before the first line)
+  const scrollToTop = () => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    programmaticScrollRef.current = true;
+    container.scrollTo({
+      top: 0,
+      behavior: "smooth",
+    });
+
+    const resetTimer = setTimeout(() => {
+      programmaticScrollRef.current = false;
+    }, 550);
+    return resetTimer;
+  };
 
   // Detect instrumental intro or long inter-line break (>4s) without redundant setState calls
   const [inInstrumentalBreak, setInInstrumentalBreak] = useState(false);
@@ -94,9 +113,33 @@ export function LyricsView() {
       }
     };
 
-    checkBreak(getTimeSnapshot().currentTime);
-    return subscribeTime(({ currentTime }) => checkBreak(currentTime));
+    const initialTime = getTimeSnapshot().currentTime;
+    lastTimeRef.current = initialTime;
+    checkBreak(initialTime);
+    return subscribeTime(({ currentTime }) => {
+      const jumpedBack = lastTimeRef.current - currentTime > 1.5;
+      lastTimeRef.current = currentTime;
+      if (jumpedBack) {
+        if (scrollTimerRef.current) {
+          clearTimeout(scrollTimerRef.current);
+          scrollTimerRef.current = null;
+        }
+        setUserScrollingSongId(null);
+        if (lines.length > 0 && currentTime < lines[0].start) {
+          scrollToTop();
+        }
+      }
+      checkBreak(currentTime);
+    });
   }, [lines, activeIdx, getTimeSnapshot, subscribeTime]);
+
+  useEffect(() => {
+    if (scrollTimerRef.current) {
+      clearTimeout(scrollTimerRef.current);
+      scrollTimerRef.current = null;
+    }
+    containerRef.current?.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+  }, [activeSong?.id]);
 
   // Smoothly scroll active line into the upper-middle focal zone (~28% from top)
   const scrollToLine = (idx: number) => {
@@ -122,19 +165,19 @@ export function LyricsView() {
   };
 
   useEffect(() => {
-    if (userScrolling || activeIdx < 0) return;
-    const resetTimer = scrollToLine(activeIdx);
+    if (userScrolling) return;
+    const resetTimer = activeIdx < 0 ? scrollToTop() : scrollToLine(activeIdx);
     return () => {
       if (resetTimer) clearTimeout(resetTimer);
     };
-  }, [activeIdx, userScrolling, lyricsPrefs.primary, lyricsPrefs.showSecondaryPair, lyricsPrefs.showTranslation, lyricsPrefs.showIpa]);
+  }, [activeIdx, activeSong?.id, userScrolling, lyricsPrefs.primary, lyricsPrefs.showSecondaryPair, lyricsPrefs.showTranslation, lyricsPrefs.showIpa]);
 
   const handleUserScroll = () => {
     if (programmaticScrollRef.current) return;
-    setUserScrolling(true);
+    setUserScrollingSongId(activeSong?.id ?? null);
     if (scrollTimerRef.current) clearTimeout(scrollTimerRef.current);
     scrollTimerRef.current = setTimeout(() => {
-      setUserScrolling(false);
+      setUserScrollingSongId(null);
     }, 2800);
   };
 
@@ -233,7 +276,7 @@ export function LyricsView() {
                       clearTimeout(scrollTimerRef.current);
                       scrollTimerRef.current = null;
                     }
-                    setUserScrolling(false);
+                    setUserScrollingSongId(null);
                     seek(line.start);
                     if (!isPlaying) {
                       void togglePlay();
