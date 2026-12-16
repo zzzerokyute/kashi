@@ -18,6 +18,7 @@
 
 <p>
   <a href="#overview">Overview</a> ·
+  <a href="#installation">Installation</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="#quick-start">Quick Start</a> ·
@@ -39,6 +40,54 @@
 - **Layered Pronunciation & Translations**: Switch the primary display between **Original** script and **Romaji / Pronunciation**, and reveal **Secondary Pairs**, **Translations**, and **IPA Phonetics** on demand.
 - **Sample-Accurate Dual-Stem Sing Mixer**: Schedules `instrumental.wav` and `vocals.wav` via Web Audio `AudioBufferSourceNode`s locked to the same hardware clock (zero drift) with a real-time vocal level slider (100% down to 0% karaoke).
 - **Effortless Link Queueing & Native Polish**: Paste or drag-and-drop YouTube / `yt-dlp` links (`⌘V`) with instant metadata prefetching, live SSE + fallback progress tracking, `.lrc` / `.ass` / `.vtt` exports, and macOS Control Center / media key integration.
+
+## Installation
+
+Download the installer for your platform from the [GitHub Releases](https://github.com/zzzerokyute/kashi/releases) page.
+
+### Runtime Prerequisites (Lightweight Pre-Releases)
+
+Pre-release builds spawn [`utakit`](https://github.com/zzzerokyute/utakit) locally via `uv` and lazily download ML models on first song processing. Make sure `uv`, `ffmpeg`, and `crispasr` are installed:
+
+- **Using [`mise`](https://mise.jdx.dev) (Recommended — macOS / Linux / Windows)**:
+  ```bash
+  mise use -g uv ffmpeg github:CrispStrobe/CrispASR
+  ```
+- **Or install `uv` & `ffmpeg` directly**:
+  - **macOS**: `brew install uv ffmpeg` + install [`CrispASR`](https://github.com/CrispStrobe/CrispASR/releases)
+  - **Windows**: `winget install astral-sh.uv Gyan.FFmpeg` + install [`CrispASR`](https://github.com/CrispStrobe/CrispASR/releases)
+  - **Linux**: `curl -LsSf https://astral.sh/uv/install.sh | sh` and `sudo apt install ffmpeg` + [`CrispASR`](https://github.com/CrispStrobe/CrispASR/releases)
+
+### macOS
+
+1. Download the `.dmg` (`aarch64` / `universal`) from [GitHub Releases](https://github.com/zzzerokyute/kashi/releases).
+2. Open the `.dmg` and drag **Kashi.app** into **Applications**.
+3. Since pre-release builds are unsigned, clear the quarantine attribute before first launch:
+   ```bash
+   xattr -cr /Applications/Kashi.app
+   ```
+
+### Windows
+
+1. Download the `.exe` (NSIS) or `.msi` installer from [GitHub Releases](https://github.com/zzzerokyute/kashi/releases).
+2. Run the installer (if SmartScreen prompts for an unsigned pre-release, choose **More info → Run anyway**).
+3. Launch **Kashi** from the Start Menu (WebView2 is built into Windows 11).
+
+### Linux
+
+- **Debian / Ubuntu (`.deb`)**:
+  ```bash
+  sudo apt install ./Kashi_*.deb
+  ```
+- **Fedora / RHEL (`.rpm`)**:
+  ```bash
+  sudo dnf install ./Kashi-*.rpm
+  ```
+- **AppImage (`.AppImage`)**:
+  ```bash
+  chmod +x Kashi_*.AppImage
+  ./Kashi_*.AppImage
+  ```
 
 ## Architecture
 
