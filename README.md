@@ -82,7 +82,8 @@ src-tauri/src/
   backend.rs                  Local utakit lifecycle, real binary resolution & storage IPC
   lib.rs                      Tauri setup, kashi-media:// protocol & clean exit teardown
 scripts/
-  bundle-utakit.sh            Standalone utakit + ffmpeg/crispasr bundler for release builds
+  bundle-utakit.sh            Standalone utakit + ffmpeg/crispasr bundler (macOS / Linux)
+  bundle-utakit.ps1           Standalone utakit + ffmpeg/crispasr bundler (Windows)
 assets/
   app-icon.png                Apple HIG 3-card Liquid Glass macOS app icon
   readme-banner.png           README banner artwork
@@ -128,11 +129,24 @@ pnpm build
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-## Production Bundling
+## Production Bundling & Local Releases
 
-Stage a standalone `utakit` virtual environment plus `ffmpeg` and `crispasr` into `src-tauri/resources/` before building the desktop bundle (ML models remain lazily downloaded on first song processing):
+Kashi supports **macOS**, **Windows**, and **Linux** builds. Stage a standalone `utakit` virtual environment plus `ffmpeg` and `crispasr` into `src-tauri/resources/` before building the desktop bundle (ML models remain lazily downloaded on first song processing):
 
 ```bash
+# macOS / Linux
 ./scripts/bundle-utakit.sh
 pnpm tauri:build
+```
+
+```powershell
+# Windows (PowerShell)
+.\scripts\bundle-utakit.ps1
+pnpm tauri:build
+```
+
+Publish built installers/archives directly from your machine via GitHub CLI:
+
+```bash
+gh release create v0.1.0 src-tauri/target/release/bundle/**/* --generate-notes
 ```
