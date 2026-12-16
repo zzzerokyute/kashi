@@ -113,15 +113,87 @@ interface PlayerContextValue {
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
 
-function readStoredJson<T>(key: string, fallback: T): T {
+const storageListeners = new Map<string, Set<() => void>>();
+const storageSnapshotCache = new Map<string, { raw: string | null; parsed: unknown }>();
+const EMPTY_FAVORITES: string[] = [];
+
+function notifyStorageKey(key: string): void {
+  const listeners = storageListeners.get(key);
+  if (!listeners) return;
+  for (const fn of listeners) {
+    fn();
+  }
+}
+
+function readStoredSnapshot<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    const cached = storageSnapshotCache.get(key);
+    if (cached && cached.raw === raw) {
+      return cached.parsed as T;
+    }
+    if (!raw) {
+      storageSnapshotCache.set(key, { raw, parsed: fallback });
+      return fallback;
+    }
+    const parsedRaw = JSON.parse(raw) as T;
+    const value =
+      typeof fallback === "object" &&
+      fallback !== null &&
+      !Array.isArray(fallback) &&
+      typeof parsedRaw === "object" &&
+      parsedRaw !== null
+        ? { ...fallback, ...parsedRaw }
+        : parsedRaw;
+    storageSnapshotCache.set(key, { raw, parsed: value });
+    return value;
   } catch {
     return fallback;
   }
+}
+
+function useStoredValue<T>(
+  key: string,
+  fallback: T,
+): [T, (next: T | ((prev: T) => T)) => void] {
+  const value = useSyncExternalStore(
+    (onStoreChange) => {
+      let set = storageListeners.get(key);
+      if (!set) {
+        set = new Set();
+        storageListeners.set(key, set);
+      }
+      set.add(onStoreChange);
+
+      const handleWindowStorage = (e: StorageEvent) => {
+        if (e.key === key) onStoreChange();
+      };
+      window.addEventListener("storage", handleWindowStorage);
+
+      return () => {
+        set?.delete(onStoreChange);
+        window.removeEventListener("storage", handleWindowStorage);
+      };
+    },
+    () => readStoredSnapshot(key, fallback),
+    () => fallback,
+  );
+
+  const setValue = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      const current = readStoredSnapshot(key, fallback);
+      const resolved =
+        typeof next === "function" ? (next as (prev: T) => T)(current) : next;
+      const serialized = JSON.stringify(resolved);
+      window.localStorage.setItem(key, serialized);
+      storageSnapshotCache.set(key, { raw: serialized, parsed: resolved });
+      notifyStorageKey(key);
+    },
+    [key, fallback],
+  );
+
+  return [value, setValue];
 }
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
@@ -151,23 +223,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [hasStems, setHasStems] = useState(false);
   const [audioError, setAudioError] = useState<string | null>(null);
 
-  const [volume, setVolumeState] = useState<number>(() => readStoredJson(VOLUME_KEY, 0.85));
+  const [volume, setVolumeState] = useStoredValue<number>(VOLUME_KEY, 0.85);
   const [muted, setMutedState] = useState(false);
-  const [vocalLevel, setVocalLevelState] = useState<number>(() =>
-    readStoredJson(VOCAL_LEVEL_KEY, 1.0),
-  );
+  const [vocalLevel, setVocalLevelState] = useStoredValue<number>(VOCAL_LEVEL_KEY, 1.0);
   const [shuffle, setShuffle] = useState(false);
   const [repeat, setRepeat] = useState<RepeatMode>("off");
 
-  const [favorites, setFavorites] = useState<Set<string>>(
-    () => new Set(readStoredJson<string[]>(FAVORITES_KEY, [])),
+  const [favoriteIds, setFavoriteIds] = useStoredValue<string[]>(
+    FAVORITES_KEY,
+    EMPTY_FAVORITES,
   );
-  const [lyricsPrefs, setLyricsPrefs] = useState<LyricsDisplayPrefs>(() => ({
-    ...DEFAULT_LYRICS_PREFS,
-    ...readStoredJson<Partial<LyricsDisplayPrefs>>(LYRICS_PREFS_KEY, {}),
-  }));
-  const [defaultTranslateLang, setDefaultTranslateLangState] = useState<string>(() =>
-    readStoredJson(TRANSLATE_LANG_KEY, "en"),
+  const favorites = useMemo(() => new Set(favoriteIds), [favoriteIds]);
+  const [lyricsPrefs, setLyricsPrefs] = useStoredValue<LyricsDisplayPrefs>(
+    LYRICS_PREFS_KEY,
+    DEFAULT_LYRICS_PREFS,
+  );
+  const [defaultTranslateLang, setDefaultTranslateLangState] = useStoredValue<string>(
+    TRANSLATE_LANG_KEY,
+    "en",
   );
 
   const [rightView, setRightView] = useState<RightPanelView>("lyrics");
@@ -303,9 +376,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         if (availableLangs.size > 0) {
           setLyricsPrefs((prev) => {
             if (availableLangs.has(prev.translationLang)) return prev;
-            const next = { ...prev, translationLang: Array.from(availableLangs)[0] };
-            window.localStorage.setItem(LYRICS_PREFS_KEY, JSON.stringify(next));
-            return next;
+            return { ...prev, translationLang: Array.from(availableLangs)[0] };
           });
         }
 
@@ -326,7 +397,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setAudioError(err instanceof Error ? err.message : "Failed to load song");
       }
     },
-    [backend.baseUrl],
+    [backend.baseUrl, setLyricsPrefs],
   );
 
   // Auto-select first song on initial library load if none is active
@@ -397,8 +468,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setMutedState(false);
     engineRef.current?.setVolume(clamped);
     engineRef.current?.setMuted(false);
-    window.localStorage.setItem(VOLUME_KEY, JSON.stringify(clamped));
-  }, []);
+  }, [setVolumeState]);
 
   const toggleMute = useCallback(() => {
     setMutedState((prev) => {
@@ -412,8 +482,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const clamped = Math.max(0, Math.min(1, level));
     setVocalLevelState(clamped);
     engineRef.current?.setVocalLevel(clamped);
-    window.localStorage.setItem(VOCAL_LEVEL_KEY, JSON.stringify(clamped));
-  }, []);
+  }, [setVocalLevelState]);
 
   const toggleShuffle = useCallback(() => setShuffle((s) => !s), []);
 
@@ -422,30 +491,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const toggleFavorite = useCallback((songId: string) => {
-    setFavorites((prev) => {
+    setFavoriteIds((prev) => {
       const next = new Set(prev);
       if (next.has(songId)) {
         next.delete(songId);
       } else {
         next.add(songId);
       }
-      window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next)));
-      return next;
+      return Array.from(next);
     });
-  }, []);
+  }, [setFavoriteIds]);
 
   const updateLyricsPrefs = useCallback((patch: Partial<LyricsDisplayPrefs>) => {
-    setLyricsPrefs((prev) => {
-      const next = { ...prev, ...patch };
-      window.localStorage.setItem(LYRICS_PREFS_KEY, JSON.stringify(next));
-      return next;
-    });
-  }, []);
+    setLyricsPrefs((prev) => ({ ...prev, ...patch }));
+  }, [setLyricsPrefs]);
 
   const setDefaultTranslateLang = useCallback((lang: string) => {
     setDefaultTranslateLangState(lang);
-    window.localStorage.setItem(TRANSLATE_LANG_KEY, JSON.stringify(lang));
-  }, []);
+  }, [setDefaultTranslateLangState]);
 
   const openAddModal = useCallback((initialUrls = "") => {
     setAddModalInitialUrls(initialUrls);
