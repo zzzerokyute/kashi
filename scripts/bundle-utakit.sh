@@ -44,25 +44,40 @@ copy_real_bin "uvx" "uv" "uvx"
 copy_real_bin "ffmpeg" "ffmpeg" "bin/ffmpeg"
 copy_real_bin "crispasr" "github-crisp-strobe-crisp-asr" "crispasr"
 
-# Copy sibling libc2pa_c.dylib next to crispasr when present (macOS / Linux)
-if [ -f "$HOME/.local/share/mise/installs/github-crisp-strobe-crisp-asr/latest/libc2pa_c.dylib" ]; then
-  cp -L "$HOME/.local/share/mise/installs/github-crisp-strobe-crisp-asr/latest/libc2pa_c.dylib" "$BIN_DIR/libc2pa_c.dylib"
-  echo "Bundled libc2pa_c.dylib -> $BIN_DIR/libc2pa_c.dylib"
+# Copy sibling shared libraries next to crispasr when present (macOS .dylib / Linux .so*)
+CRISP_LATEST="$HOME/.local/share/mise/installs/github-crisp-strobe-crisp-asr/latest"
+if [ -d "$CRISP_LATEST" ]; then
+  for lib in "$CRISP_LATEST"/*.dylib "$CRISP_LATEST"/*.so*; do
+    [ -e "$lib" ] || continue
+    cp -a "$lib" "$BIN_DIR/"
+    echo "Bundled $(basename "$lib") -> $BIN_DIR/$(basename "$lib")"
+  done
 fi
 
-# On macOS, ensure ffmpeg does not depend on @rpath or /opt/homebrew dylibs
-if [ "$(uname -s)" = "Darwin" ] && [ -f "$BIN_DIR/ffmpeg" ]; then
-  if otool -L "$BIN_DIR/ffmpeg" | grep -qE '(@rpath|/opt/homebrew|/usr/local)/'; then
-    arch="$(uname -m)"
-    ffmpeg_arch="arm64"
-    if [ "$arch" = "x86_64" ]; then
-      ffmpeg_arch="x64"
+# Ensure ffmpeg is self-contained (static binary when local ffmpeg links non-system libs)
+case "$(uname -s)" in
+  Darwin)
+    if [ -f "$BIN_DIR/ffmpeg" ] && otool -L "$BIN_DIR/ffmpeg" | grep -qE '(@rpath|/opt/homebrew|/usr/local)/'; then
+      arch="$(uname -m)"
+      ffmpeg_arch="arm64"
+      [ "$arch" = "x86_64" ] && ffmpeg_arch="x64"
+      echo "Local ffmpeg has non-system dylibs; downloading static ffmpeg-darwin-$ffmpeg_arch..."
+      curl -fsSL -L "https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-$ffmpeg_arch" -o "$BIN_DIR/ffmpeg"
+      chmod +x "$BIN_DIR/ffmpeg"
+      echo "Bundled static ffmpeg -> $BIN_DIR/ffmpeg"
     fi
-    echo "Local ffmpeg has non-system dylibs; downloading static ffmpeg-darwin-$ffmpeg_arch..."
-    curl -fsSL -L "https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-darwin-$ffmpeg_arch" -o "$BIN_DIR/ffmpeg"
-    chmod +x "$BIN_DIR/ffmpeg"
-    echo "Bundled static ffmpeg -> $BIN_DIR/ffmpeg"
-  fi
-fi
+    ;;
+  Linux)
+    if [ -f "$BIN_DIR/ffmpeg" ] && ldd "$BIN_DIR/ffmpeg" 2>/dev/null | grep -qE 'libav(codec|format|util|filter|device)'; then
+      arch="$(uname -m)"
+      ffmpeg_arch="arm64"
+      [ "$arch" = "x86_64" ] && ffmpeg_arch="x64"
+      echo "Local ffmpeg has shared libav deps; downloading static ffmpeg-linux-$ffmpeg_arch..."
+      curl -fsSL -L "https://github.com/eugeneware/ffmpeg-static/releases/latest/download/ffmpeg-linux-$ffmpeg_arch" -o "$BIN_DIR/ffmpeg"
+      chmod +x "$BIN_DIR/ffmpeg"
+      echo "Bundled static ffmpeg -> $BIN_DIR/ffmpeg"
+    fi
+    ;;
+esac
 
 echo "Done. Staged runtime binaries in $BIN_DIR."

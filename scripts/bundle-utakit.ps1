@@ -6,7 +6,7 @@ $UtakitDir = Join-Path $ResDir "utakit"
 $BinDir = Join-Path $ResDir "bin"
 
 if (Test-Path $UtakitDir) { Remove-Item -Recurse -Force $UtakitDir }
-if (Test-Path $BinDir) { Remove-Item -Recurse -Force $Bin_DIR }
+if (Test-Path $BinDir) { Remove-Item -Recurse -Force $BinDir }
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
 function Copy-RealBin {
@@ -57,5 +57,15 @@ Copy-RealBin -Name "uv.exe" -MiseDir "uv" -SubPath "uv.exe"
 Copy-RealBin -Name "uvx.exe" -MiseDir "uv" -SubPath "uvx.exe"
 Copy-RealBin -Name "ffmpeg.exe" -MiseDir "ffmpeg" -SubPath "bin\ffmpeg.exe"
 Copy-RealBin -Name "crispasr.exe" -MiseDir "github-crisp-strobe-crisp-asr" -SubPath "crispasr.exe"
+
+if ($env:LOCALAPPDATA) {
+    $CrispDir = Join-Path $env:LOCALAPPDATA "mise\installs\github-crisp-strobe-crisp-asr\latest"
+    if (Test-Path $CrispDir) {
+        Get-ChildItem -Path $CrispDir -Filter "*.dll" -File -ErrorAction SilentlyContinue | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination (Join-Path $BinDir $_.Name) -Force
+            Write-Host "Bundled $($_.Name) -> $(Join-Path $BinDir $_.Name)"
+        }
+    }
+}
 
 Write-Host "Done. Staged runtime binaries in $BinDir."
