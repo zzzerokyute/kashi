@@ -183,15 +183,15 @@ export function LyricsView() {
             const isActive = index === activeIdx;
             const distance = activeIdx === -1 ? Math.min(index, 3) : Math.abs(index - activeIdx);
 
-            // Depth-of-field blur & opacity matching Apple Music (capped for smooth WebKit compositing)
+            // Depth-of-field blur & opacity matching Apple Music (text-shadow avoids WebKit filter:blur() Metal edge artifact)
             const blurPx =
               userScrolling || isActive || distance > 5
                 ? 0
                 : distance === 1
-                  ? 1.2
+                  ? 3
                   : distance === 2
-                    ? 2.2
-                    : 3.2;
+                    ? 5
+                    : 7;
 
             const opacity = userScrolling
               ? isActive
@@ -240,17 +240,20 @@ export function LyricsView() {
                     }
                     scrollToLine(index);
                   }}
-                  style={{
-                    opacity,
-                    transform: isActive ? "scale(1.02)" : "scale(0.985)",
-                    filter: blurPx > 0 ? `blur(${blurPx}px)` : "none",
-                    transformOrigin: "left center",
-                  }}
-                  className="group block w-full cursor-pointer rounded-2xl px-2 py-1 text-left transition-[transform,opacity,filter] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:!opacity-90 hover:!blur-none hover:scale-100 active:scale-[0.985] focus:outline-none"
+                  data-blurred={blurPx > 0 ? "true" : undefined}
+                  style={
+                    {
+                      opacity,
+                      transform: isActive ? "scale(1.02)" : "scale(0.985)",
+                      transformOrigin: "left center",
+                      "--lyric-blur": `${blurPx}px`,
+                    } as React.CSSProperties
+                  }
+                  className="lyric-line-btn group block w-full cursor-pointer px-2 py-1 text-left transition-[transform,opacity] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] hover:!opacity-90 hover:scale-100 active:scale-[0.985] focus:outline-none"
                 >
                   {/* Primary Lyric Line */}
                   <div
-                    className={`text-[30px] font-bold leading-[1.2] tracking-[-0.02em] md:text-[36px] ${
+                    className={`lyric-line-text lyric-line-primary text-[30px] font-bold leading-[1.2] tracking-[-0.02em] transition-[color,text-shadow] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:text-[36px] ${
                       isActive ? "text-white" : "text-white/95"
                     }`}
                   >
@@ -265,7 +268,7 @@ export function LyricsView() {
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.22 }}
-                        className={`mt-1.5 overflow-hidden text-[15px] font-semibold leading-snug md:text-[16px] ${
+                        className={`lyric-line-text lyric-line-sub mt-1.5 overflow-hidden text-[15px] font-semibold leading-snug transition-[color,text-shadow] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:text-[16px] ${
                           isActive ? "text-white/85" : "text-white/70"
                         }`}
                       >
@@ -282,7 +285,7 @@ export function LyricsView() {
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.24 }}
-                        className={`mt-1.5 overflow-hidden text-[14px] font-medium leading-snug md:text-[15px] ${
+                        className={`lyric-line-text lyric-line-sub mt-1.5 overflow-hidden text-[14px] font-medium leading-snug transition-[color,text-shadow] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] md:text-[15px] ${
                           isActive ? "text-white/75" : "text-white/55"
                         }`}
                       >
@@ -299,7 +302,7 @@ export function LyricsView() {
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.22 }}
-                        className={`mt-1 overflow-hidden font-mono text-[12px] leading-snug ${
+                        className={`lyric-line-text lyric-line-sub mt-1 overflow-hidden font-mono text-[12px] leading-snug transition-[color,text-shadow] duration-[380ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                           isActive ? "text-white/65" : "text-white/45"
                         }`}
                       >

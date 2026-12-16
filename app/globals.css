@@ -172,3 +172,18 @@ body {
 .animate-eq-3 {
   animation: eqBar 0.85s ease-in-out 0.34s infinite;
 }
+
+.lyric-line-btn[data-blurred="true"] .lyric-line-text {
+  color: transparent;
+  text-shadow: 0 0 var(--lyric-blur, 4px) rgba(255, 255, 255, 0.92);
+}
+
+.lyric-line-btn[data-blurred="true"]:hover .lyric-line-primary {
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: none;
+}
+
+.lyric-line-btn[data-blurred="true"]:hover .lyric-line-sub {
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: none;
+}
