@@ -573,6 +573,22 @@ fn resolve_executable(name: &str, path_env: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+fn resolve_bundled_or_path(name: &str, resource_dir: Option<&Path>, path_env: &str) -> PathBuf {
+    #[cfg(windows)]
+    let exe_name = format!("{name}.exe");
+    #[cfg(not(windows))]
+    let exe_name = name.to_string();
+
+    if let Some(res_dir) = resource_dir {
+        let bundled = res_dir.join("bin").join(&exe_name);
+        if bundled.is_file() {
+            return bundled;
+        }
+    }
+
+    resolve_executable(name, path_env)
+}
+
 fn build_utakit_command(
     port: u16,
     data_dir: &Path,
@@ -615,7 +631,7 @@ fn build_utakit_command(
         }
     }
 
-    let uv_bin = resolve_executable("uv", &path_env);
+    let uv_bin = resolve_bundled_or_path("uv", resource_dir, &path_env);
 
     // 2. Explicit local checkout override (for hacking on both utakit & kashi)
     if let Ok(local_dir) = std::env::var("KASHI_UTAKIT_DIR") {
@@ -643,7 +659,7 @@ fn build_utakit_command(
     }
 
     // 3. Direct uvx from GitHub git+https
-    let uvx_bin = resolve_executable("uvx", &path_env);
+    let uvx_bin = resolve_bundled_or_path("uvx", resource_dir, &path_env);
     let mut cmd = Command::new(&uvx_bin);
     cmd.args([
         "--from",
@@ -774,9 +790,13 @@ fn configure_env(
     }
     effective_dirs.extend(std::env::split_paths(path_env));
 
+    let uv_cache_root = cache_dir.join("uv");
     cmd.env("PATH", join_paths_os(&effective_dirs))
         .env("UTAKIT_DATA_DIR", data_dir)
         .env("HF_HOME", cache_dir.join("huggingface"))
         .env("TORCH_HOME", cache_dir.join("torch"))
-        .env("XDG_CACHE_HOME", cache_dir);
+        .env("XDG_CACHE_HOME", cache_dir)
+        .env("UV_CACHE_DIR", uv_cache_root.join("cache"))
+        .env("UV_TOOL_DIR", uv_cache_root.join("tools"))
+        .env("UV_PYTHON_INSTALL_DIR", uv_cache_root.join("python"));
 }

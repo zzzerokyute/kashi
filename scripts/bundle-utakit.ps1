@@ -4,15 +4,10 @@ $RootDir = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
 $ResDir = Join-Path $RootDir "src-tauri\resources"
 $UtakitDir = Join-Path $ResDir "utakit"
 $BinDir = Join-Path $ResDir "bin"
-$UtakitSpec = if ($env:UTAKIT_SPEC) { $env:UTAKIT_SPEC } else { "utakit[server] @ git+https://github.com/zzzerokyute/utakit.git" }
 
 if (Test-Path $UtakitDir) { Remove-Item -Recurse -Force $UtakitDir }
-if (Test-Path $BinDir) { Remove-Item -Recurse -Force $BinDir }
+if (Test-Path $BinDir) { Remove-Item -Recurse -Force $Bin_DIR }
 New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-
-Write-Host "Creating standalone utakit venv in $UtakitDir..."
-uv venv --python 3.14 $UtakitDir
-uv pip install --python (Join-Path $UtakitDir "Scripts\python.exe") $UtakitSpec
 
 function Copy-RealBin {
     param(
@@ -38,8 +33,15 @@ function Copy-RealBin {
         }
     }
 
+    if (-not $Candidate -and (Get-Command mise -ErrorAction SilentlyContinue)) {
+        $MiseWhich = & mise which ($Name -replace '\.exe$','') 2>$null
+        if ($MiseWhich -and (Test-Path $MiseWhich)) { $Candidate = $MiseWhich }
+    }
+
     if (-not $Candidate) {
-        $Cmd = Get-Command $Name -ErrorAction SilentlyContinue
+        $Cmd = Get-Command $Name -All -ErrorAction SilentlyContinue |
+            Where-Object { $_.Source -and ($_.Source -notlike "*\mise\shims\*") } |
+            Select-Object -First 1
         if ($Cmd) { $Candidate = $Cmd.Source }
     }
 
@@ -51,7 +53,9 @@ function Copy-RealBin {
     }
 }
 
+Copy-RealBin -Name "uv.exe" -MiseDir "uv" -SubPath "uv.exe"
+Copy-RealBin -Name "uvx.exe" -MiseDir "uv" -SubPath "uvx.exe"
 Copy-RealBin -Name "ffmpeg.exe" -MiseDir "ffmpeg" -SubPath "bin\ffmpeg.exe"
 Copy-RealBin -Name "crispasr.exe" -MiseDir "github-crisp-strobe-crisp-asr" -SubPath "crispasr.exe"
 
-Write-Host "Done. Configure bundle.resources in src-tauri\tauri.conf.json or run pnpm tauri:build."
+Write-Host "Done. Staged runtime binaries in $BinDir."
