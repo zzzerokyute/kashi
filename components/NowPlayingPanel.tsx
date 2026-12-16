@@ -62,7 +62,6 @@ export function NowPlayingPanel() {
   const remainingRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const isScrubbingRef = useRef(false);
-  isScrubbingRef.current = isScrubbing;
 
   // High-frequency 60fps DOM updates for timeline without React re-renders
   const paintTimeline = useCallback((current: number, duration: number) => {
@@ -110,6 +109,7 @@ export function NowPlayingPanel() {
   const handleScrubDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!activeSong) return;
     e.currentTarget.setPointerCapture(e.pointerId);
+    isScrubbingRef.current = true;
     setIsScrubbing(true);
     const targetTime = computeScrubTime(e.clientX);
     const duration = getTimeSnapshot().duration || activeSong.duration || 0;
@@ -125,6 +125,7 @@ export function NowPlayingPanel() {
 
   const handleScrubUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isScrubbing || !activeSong) return;
+    isScrubbingRef.current = false;
     setIsScrubbing(false);
     const targetTime = computeScrubTime(e.clientX);
     seek(targetTime);
