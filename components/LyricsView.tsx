@@ -164,7 +164,7 @@ export function LyricsView() {
       <div
         ref={containerRef}
         onScroll={handleUserScroll}
-        className="no-scrollbar h-full w-full overflow-y-auto px-6 pb-[42vh] pt-[24vh] md:px-10"
+        className="no-scrollbar h-full w-full overflow-y-auto px-8 pb-[42vh] pt-[24vh] md:px-12"
         style={{
           maskImage:
             "linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)",
@@ -222,7 +222,7 @@ export function LyricsView() {
             const ipaText = lyricsPrefs.showIpa ? getLineIpa(line) : null;
 
             return (
-              <div key={`${activeSong.id}-${index}`} style={{ contain: "layout style" }}>
+              <div key={`${activeSong.id}-${index}`}>
                 <button
                   ref={(el) => {
                     lineRefs.current[index] = el;

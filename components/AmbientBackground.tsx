@@ -1,44 +1,106 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { usePlayer } from "@/lib/player-store";
+import { songFileUrl } from "@/lib/utakit-client";
+
+const blurredArtworkCache = new Map<string, string>();
+
+async function buildBlurredArtworkDataUrl(imageUrl: string): Promise<string | null> {
+  if (blurredArtworkCache.has(imageUrl)) {
+    return blurredArtworkCache.get(imageUrl)!;
+  }
+
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.crossOrigin = "anonymous";
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Failed to load artwork"));
+      el.src = imageUrl;
+    });
+
+    const size = 96;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    // Overdraw by 24px on every side so blur kernel never pulls transparent/black borders
+    ctx.filter = "blur(18px) saturate(155%) brightness(0.64)";
+    ctx.drawImage(img, -24, -24, size + 48, size + 48);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
+    blurredArtworkCache.set(imageUrl, dataUrl);
+    return dataUrl;
+  } catch {
+    return null;
+  }
+}
 
 export function AmbientBackground() {
-  const { palette } = usePlayer();
+  const { backend, activeSong } = usePlayer();
+  const [bgState, setBgState] = useState<{ thumbUrl: string; dataUrl: string } | null>(
+    null,
+  );
+
+  const thumbUrl =
+    activeSong?.files.thumbnail && backend.baseUrl
+      ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
+      : null;
+
+  useEffect(() => {
+    if (!thumbUrl) return;
+    let cancelled = false;
+
+    void buildBlurredArtworkDataUrl(thumbUrl).then((dataUrl) => {
+      if (!cancelled && dataUrl) {
+        setBgState({ thumbUrl, dataUrl });
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [thumbUrl]);
+
+  const bgImage = thumbUrl && bgState?.thumbUrl === thumbUrl ? bgState.dataUrl : null;
 
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 overflow-hidden transition-colors duration-[1200ms] ease-out"
-      style={{ backgroundColor: palette.base }}
+      className="pointer-events-none fixed inset-0 overflow-hidden"
+      style={{
+        background:
+          "linear-gradient(145deg, #2b2726 0%, #1d1b1b 55%, #262221 100%)",
+      }}
     >
-      {/* Pure multi-stop radial gradients (no live CSS blur filter) for 120fps GPU compositing */}
-      <div
-        className="animate-orb-a absolute -left-[22%] -top-[24%] h-[92vh] w-[92vw] rounded-full opacity-85 transition-[background] duration-[1200ms] ease-out will-change-transform"
-        style={{
-          background: `radial-gradient(circle at center, ${palette.primary} 0%, color-mix(in srgb, ${palette.primary} 48%, transparent) 38%, transparent 72%)`,
-        }}
-      />
+      <AnimatePresence mode="sync">
+        {bgImage && (
+          <motion.img
+            key={bgImage}
+            src={bgImage}
+            alt=""
+            initial={{ opacity: 0, scale: 1.12 }}
+            animate={{ opacity: 1, scale: 1.16 }}
+            exit={{ opacity: 0 }}
+            transition={{
+              opacity: { duration: 1.1, ease: "easeOut" },
+              scale: { duration: 18, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" },
+            }}
+            className="absolute inset-0 h-full w-full object-cover will-change-transform"
+          />
+        )}
+      </AnimatePresence>
 
-      <div
-        className="animate-orb-b absolute -right-[18%] top-[6%] h-[94vh] w-[86vw] rounded-full opacity-80 transition-[background] duration-[1200ms] ease-out will-change-transform"
-        style={{
-          background: `radial-gradient(circle at center, ${palette.secondary} 0%, color-mix(in srgb, ${palette.secondary} 45%, transparent) 38%, transparent 72%)`,
-        }}
-      />
-
-      <div
-        className="animate-orb-c absolute -bottom-[30%] left-[12%] h-[88vh] w-[88vw] rounded-full opacity-75 transition-[background] duration-[1200ms] ease-out will-change-transform"
-        style={{
-          background: `radial-gradient(circle at center, ${palette.tertiary} 0%, color-mix(in srgb, ${palette.tertiary} 42%, transparent) 38%, transparent 72%)`,
-        }}
-      />
-
-      {/* Soft dark vignette to guarantee legible white typography */}
+      {/* Uniform soft readability wash so white lyrics & Liquid Glass stay crisp */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.34) 100%)",
+            "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0.38) 100%)",
         }}
       />
     </div>
