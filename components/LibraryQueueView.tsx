@@ -21,6 +21,7 @@ export function LibraryQueueView() {
     backend,
     songs,
     jobs,
+    urlMetaMap,
     activeSongId,
     isPlaying,
     favorites,
@@ -95,69 +96,97 @@ export function LibraryQueueView() {
                     (job.stage && STAGE_LABELS[job.stage]) ||
                     (job.status === "queued" ? "Queued…" : job.status);
 
+                  const matchedSong = job.song_id
+                    ? songs.find((s) => s.id === job.song_id)
+                    : undefined;
+                  const meta = urlMetaMap[job.url];
+                  const displayTitle = matchedSong?.title || meta?.title || job.url;
+                  const displayThumb =
+                    matchedSong?.files.thumbnail && backend.baseUrl
+                      ? songFileUrl(backend.baseUrl, matchedSong.id, matchedSong.files.thumbnail)
+                      : meta?.thumbnailUrl || null;
+
                   return (
                     <motion.div
                       key={job.id}
                       layout
                       initial={{ opacity: 0, scale: 0.98 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      className="rounded-2xl bg-white/[0.06] px-3.5 py-2.5"
+                      className="rounded-2xl bg-white/[0.06] p-3"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          {isRunning && (
-                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-white/85" />
+                      <div className="flex items-center gap-3">
+                        <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-white/10">
+                          {displayThumb ? (
+                            <img
+                              src={displayThumb}
+                              alt={displayTitle}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-white/40">
+                              <Music className="h-4 w-4" />
+                            </div>
                           )}
-                          {isDone && (
-                            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                          )}
-                          {isFailed && (
-                            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-300" />
-                          )}
-                          <span className="truncate text-xs font-medium text-white/90">
-                            {job.url}
-                          </span>
+                          <div className="absolute inset-0 flex items-center justify-center bg-black/35">
+                            {isRunning && (
+                              <Loader2 className="h-4 w-4 animate-spin text-white" />
+                            )}
+                            {isDone && (
+                              <CheckCircle2 className="h-4 w-4 text-emerald-300" />
+                            )}
+                            {isFailed && (
+                              <AlertCircle className="h-4 w-4 text-red-300" />
+                            )}
+                          </div>
                         </div>
-                        {isDone && job.song_id && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void playSongById(job.song_id!, true);
-                              setRightView("lyrics");
-                            }}
-                            className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
-                          >
-                            Play
-                          </button>
-                        )}
-                        {isFailed && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void submitUrls([job.url], {
-                                translateTo: defaultTranslateLang || null,
-                                force: true,
-                              })
-                            }
-                            className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
-                          >
-                            Retry
-                          </button>
-                        )}
-                      </div>
 
-                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-white/55">
-                        <span
-                          className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] line-clamp-2"
-                          title={isFailed ? job.error || "Processing failed" : stageLabel}
-                        >
-                          {isFailed ? job.error || "Processing failed" : stageLabel}
-                        </span>
-                        {isRunning && <span className="shrink-0 tabular-nums">{pct}%</span>}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="truncate text-[13px] font-semibold text-white">
+                              {displayTitle}
+                            </span>
+                            {isDone && job.song_id && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void playSongById(job.song_id!, true);
+                                  setRightView("lyrics");
+                                }}
+                                className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
+                              >
+                                Play
+                              </button>
+                            )}
+                            {isFailed && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void submitUrls([job.url], {
+                                    translateTo: defaultTranslateLang || null,
+                                    force: true,
+                                  })
+                                }
+                                className="shrink-0 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-medium text-white transition-colors hover:bg-white/25"
+                              >
+                                Retry
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-white/55">
+                            <span
+                              className="min-w-0 flex-1 break-words [overflow-wrap:anywhere] line-clamp-2"
+                              title={isFailed ? job.error || "Processing failed" : stageLabel}
+                            >
+                              {isFailed ? job.error || "Processing failed" : stageLabel}
+                            </span>
+                            {isRunning && <span className="shrink-0 tabular-nums">{pct}%</span>}
+                          </div>
+                        </div>
                       </div>
 
                       {isRunning && (
-                        <div className="mt-2 h-1 w-full overflow-hidden rounded-full bg-white/15">
+                        <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-white/15">
                           <motion.div
                             className="h-full rounded-full bg-white/85"
                             animate={{ width: `${pct}%` }}

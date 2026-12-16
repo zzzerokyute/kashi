@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronDown, Loader2, Sparkles, X } from "lucide-react";
+import { ChevronDown, Loader2, Music, Sparkles, X } from "lucide-react";
 import { extractUrlsFromText } from "@/lib/format";
 import { usePlayer } from "@/lib/player-store";
 
@@ -47,6 +47,8 @@ function AddSongForm({ initialUrls }: { initialUrls: string }) {
     setDefaultTranslateLang,
     submitUrls,
     backend,
+    urlMetaMap,
+    ensureUrlMeta,
   } = usePlayer();
 
   const [urlsText, setUrlsText] = useState(initialUrls);
@@ -58,6 +60,19 @@ function AddSongForm({ initialUrls }: { initialUrls: string }) {
   const [error, setError] = useState<string | null>(null);
 
   const parsedUrls = extractUrlsFromText(urlsText);
+  const previewUrlsKey = parsedUrls.slice(0, 5).join("\n");
+
+  // Debounced metadata prefetch when URLs are pasted/typed
+  useEffect(() => {
+    if (!previewUrlsKey) return;
+    const urls = previewUrlsKey.split("\n");
+    const timer = setTimeout(() => {
+      for (const u of urls) {
+        ensureUrlMeta(u);
+      }
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [previewUrlsKey, ensureUrlMeta]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -115,17 +130,61 @@ function AddSongForm({ initialUrls }: { initialUrls: string }) {
           </label>
           <textarea
             autoFocus
-            rows={3}
+            rows={2}
             value={urlsText}
             onChange={(e) => setUrlsText(e.target.value)}
             placeholder="https://www.youtube.com/watch?v=..."
             className="w-full resize-none rounded-2xl border border-white/15 bg-white/[0.07] px-3.5 py-2.5 text-xs leading-relaxed text-white placeholder:text-white/35 focus:border-white/35 focus:bg-white/[0.1] focus:outline-none"
           />
-          {parsedUrls.length > 0 && (
-            <p className="mt-1 text-[11px] text-emerald-300/90">
-              {parsedUrls.length} {parsedUrls.length === 1 ? "link" : "links"} ready to queue
-            </p>
-          )}
+
+          {/* Live Prefetched Track Preview */}
+          <AnimatePresence initial={false}>
+            {parsedUrls.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                className="mt-2.5 space-y-1.5 overflow-hidden"
+              >
+                {parsedUrls.slice(0, 3).map((url) => {
+                  const meta = urlMetaMap[url];
+                  return (
+                    <div
+                      key={url}
+                      className="flex items-center gap-3 rounded-2xl bg-white/[0.06] p-2"
+                    >
+                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded-xl bg-white/10">
+                        {meta?.thumbnailUrl ? (
+                          <img
+                            src={meta.thumbnailUrl}
+                            alt={meta.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-white/35">
+                            <Music className="h-4 w-4" />
+                          </div>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-semibold text-white">
+                          {meta ? meta.title : "Fetching track info…"}
+                        </div>
+                        <div className="truncate text-[11px] text-white/50">
+                          {meta?.artist || url}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                {parsedUrls.length > 3 && (
+                  <p className="px-1 text-[11px] text-white/50">
+                    +{parsedUrls.length - 3} more {parsedUrls.length - 3 === 1 ? "link" : "links"}
+                  </p>
+                )}
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
 
         <div className="flex items-center justify-between gap-4">

@@ -37,6 +37,7 @@ import {
   songFileUrl,
   subscribeJobEvents,
 } from "./utakit-client";
+import { prefetchUrlMetadata, type UrlMetadata } from "./url-meta";
 
 const FAVORITES_KEY = "kashi.favorites.v1";
 const LYRICS_PREFS_KEY = "kashi.lyricsPrefs.v1";
@@ -60,6 +61,8 @@ interface PlayerContextValue {
   activeSongId: string | null;
   palette: AmbientPalette;
   jobs: JobRecord[];
+  urlMetaMap: Record<string, UrlMetadata>;
+  ensureUrlMeta: (url: string) => void;
   isPlaying: boolean;
   isLoadingAudio: boolean;
   hasStems: boolean;
@@ -139,6 +142,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [activeSong, setActiveSong] = useState<Song | null>(null);
   const [palette, setPalette] = useState<AmbientPalette>(DEFAULT_PALETTE);
   const [jobs, setJobs] = useState<JobRecord[]>([]);
+  const [urlMetaMap, setUrlMetaMap] = useState<Record<string, UrlMetadata>>({});
+  const requestedMetaUrlsRef = useRef(new Set<string>());
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -202,6 +207,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const ensureUrlMeta = useCallback((url: string) => {
+    if (!url || requestedMetaUrlsRef.current.has(url)) return;
+    requestedMetaUrlsRef.current.add(url);
+    void prefetchUrlMetadata(url).then((meta) => {
+      if (meta) {
+        setUrlMetaMap((prev) => (prev[url] ? prev : { ...prev, [url]: meta }));
+      }
+    });
+  }, []);
+
   const refreshLibrary = useCallback(async (baseOverride?: string) => {
     const base = baseOverride || backend.baseUrl;
     if (!base) return;
@@ -212,10 +227,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       ]);
       setSongs(fetchedSongs);
       setJobs(fetchedJobs);
+      for (const job of fetchedJobs.slice(0, 8)) {
+        ensureUrlMeta(job.url);
+      }
     } catch {
       // ignore transient network errors
     }
-  }, [backend.baseUrl]);
+  }, [backend.baseUrl, ensureUrlMeta]);
 
   // Poll Tauri backend status until ready
   useEffect(() => {
@@ -509,6 +527,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       const base = backend.baseUrl;
 
       for (let i = 0; i < urls.length; i += 1) {
+        ensureUrlMeta(urls[i]);
         const payload: JobCreateRequest = {
           url: urls[i],
           translate_to: options.translateTo || null,
@@ -523,7 +542,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       setRightView("library");
     },
-    [attachJobStream, backend.baseUrl],
+    [attachJobStream, backend.baseUrl, ensureUrlMeta],
   );
 
   const triggerExport = useCallback(
@@ -627,6 +646,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       activeSongId,
       palette,
       jobs,
+      urlMetaMap,
+      ensureUrlMeta,
       isPlaying,
       isLoadingAudio,
       hasStems,
@@ -678,6 +699,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       activeSongId,
       palette,
       jobs,
+      urlMetaMap,
+      ensureUrlMeta,
       isPlaying,
       isLoadingAudio,
       hasStems,
