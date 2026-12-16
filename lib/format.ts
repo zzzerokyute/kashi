@@ -56,22 +56,21 @@ export const STAGE_LABELS: Record<string, string> = {
   complete: "Ready to play",
 };
 
-export const STAGE_ORDER = [
-  "fetch_info",
-  "download",
-  "separate",
-  "resample",
-  "thumbnail",
-  "lyrics",
-  "align",
-  "translate",
-  "save",
-  "complete",
-] as const;
+const STAGE_WEIGHTS: Record<string, number> = {
+  fetch_info: 8,
+  download: 20,
+  separate: 42,
+  resample: 56,
+  thumbnail: 62,
+  lyrics: 72,
+  align: 84,
+  translate: 92,
+  save: 96,
+  export: 98,
+  complete: 100,
+};
 
 export function stageProgressPercent(stage: string | null): number {
   if (!stage) return 5;
-  const idx = STAGE_ORDER.indexOf(stage as (typeof STAGE_ORDER)[number]);
-  if (idx === -1) return 15;
-  return Math.round(((idx + 1) / STAGE_ORDER.length) * 100);
+  return STAGE_WEIGHTS[stage] ?? 15;
 }

@@ -29,6 +29,7 @@ import {
   deleteSongLocal,
   exportSong,
   getHealth,
+  getJob,
   getSong,
   listJobs,
   listSongs,
@@ -462,18 +463,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
       const unsub = subscribeJobEvents(baseUrl, jobId, {
         onEvent: (event) => {
+          const isCompleteStage =
+            event.stage === "complete" &&
+            (event.status === "completed" || event.status === "skipped");
+
           setJobs((prev) =>
             prev.map((j) =>
               j.id === jobId
                 ? {
                     ...j,
-                    status: "running",
+                    status: isCompleteStage ? "completed" : "running",
                     stage: event.stage ?? j.stage,
                     song_id: event.song_id ?? j.song_id,
                   }
                 : j,
             ),
           );
+
+          if (isCompleteStage) {
+            if (event.song_id) {
+              songCacheRef.current.delete(event.song_id);
+            }
+            void refreshLibrary(baseUrl);
+          }
         },
         onTerminal: (event) => {
           sseUnsubscribersRef.current.delete(jobId);
@@ -501,6 +513,28 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
             }
           }
         },
+        onError: () => {
+          const cleanup = sseUnsubscribersRef.current.get(jobId);
+          cleanup?.();
+          sseUnsubscribersRef.current.delete(jobId);
+          void getJob(baseUrl, jobId)
+            .then((fresh) => {
+              setJobs((prev) => prev.map((j) => (j.id === jobId ? fresh : j)));
+              if (fresh.status === "completed") {
+                if (fresh.song_id) {
+                  songCacheRef.current.delete(fresh.song_id);
+                }
+                void refreshLibrary(baseUrl);
+                if (autoPlayIfIdle && fresh.song_id && !activeSongIdRef.current) {
+                  void playSongById(fresh.song_id, true);
+                  setRightView("lyrics");
+                }
+              }
+            })
+            .catch(() => {
+              // fallback poller will reconcile
+            });
+        },
       });
 
       sseUnsubscribersRef.current.set(jobId, unsub);
@@ -517,6 +551,68 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       unsubs.clear();
     };
   }, []);
+
+  // Re-attach SSE streams for any active jobs discovered via refreshLibrary
+  useEffect(() => {
+    if (!backend.baseUrl) return;
+    for (const job of jobs) {
+      if (
+        (job.status === "queued" || job.status === "running") &&
+        !sseUnsubscribersRef.current.has(job.id)
+      ) {
+        attachJobStream(job.id, backend.baseUrl, false);
+      }
+    }
+  }, [jobs, backend.baseUrl, attachJobStream]);
+
+  // Fallback poller while any job is active so completion is never missed
+  const hasActiveJobs = jobs.some((j) => j.status === "queued" || j.status === "running");
+  useEffect(() => {
+    if (!backend.baseUrl || !hasActiveJobs) return;
+    const base = backend.baseUrl;
+
+    const timer = setInterval(() => {
+      void listJobs(base)
+        .then((freshJobs) => {
+          let completedSongId: string | null = null;
+          let anyFinished = false;
+
+          setJobs((prev) => {
+            const prevMap = new Map(prev.map((j) => [j.id, j]));
+            for (const fj of freshJobs) {
+              const old = prevMap.get(fj.id);
+              if (
+                old &&
+                (old.status === "queued" || old.status === "running") &&
+                fj.status === "completed"
+              ) {
+                anyFinished = true;
+                if (fj.song_id) {
+                  songCacheRef.current.delete(fj.song_id);
+                  if (!completedSongId) completedSongId = fj.song_id;
+                }
+              }
+            }
+            return freshJobs;
+          });
+
+          if (anyFinished) {
+            void listSongs(base).then((fetchedSongs) => {
+              setSongs(fetchedSongs);
+              if (completedSongId && !activeSongIdRef.current) {
+                void playSongById(completedSongId, true);
+                setRightView("lyrics");
+              }
+            });
+          }
+        })
+        .catch(() => {
+          // ignore transient poll error
+        });
+    }, 1500);
+
+    return () => clearInterval(timer);
+  }, [backend.baseUrl, hasActiveJobs, playSongById]);
 
   const submitUrls = useCallback(
     async (
