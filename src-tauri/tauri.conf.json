@@ -13,10 +13,12 @@
     "windows": [
       {
         "title": "Kashi",
-        "width": 1080,
-        "height": 700,
-        "minWidth": 860,
-        "minHeight": 560,
+        "width": 980,
+        "height": 600,
+        "x": 374,
+        "y": 137,
+        "minWidth": 820,
+        "minHeight": 540,
         "resizable": true,
         "fullscreen": false,
         "titleBarStyle": "Overlay",

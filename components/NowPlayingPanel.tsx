@@ -178,10 +178,10 @@ export function NowPlayingPanel() {
     subtitleParts.join(" — ") || (activeSong ? "Unknown Artist" : "Paste a link to start");
 
   return (
-    <section className="flex h-full w-full flex-col items-center justify-center pb-8">
-      <div className="w-full max-w-[390px]">
-        {/* Outer square frame matches control width; inner art springs to 0.78 when paused */}
-        <div className="flex aspect-square w-full items-center justify-center">
+    <section className="flex h-full w-full flex-col items-center justify-center pb-10">
+      <div className="w-full max-w-[340px]">
+        {/* Viewport-aware square artwork so controls keep generous bottom breathing room */}
+        <div className="mx-auto flex aspect-square w-[min(100%,44vh)] max-w-[320px] items-center justify-center">
           <motion.div
             animate={{
               scale: isPlaying ? 1 : 0.78,
@@ -215,7 +215,7 @@ export function NowPlayingPanel() {
         </div>
 
         {/* Track Title, Artist & Action Icons */}
-        <div className="mt-7 flex items-center justify-between gap-3">
+        <div className="mt-5 flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.015em] text-white">
               {activeSong?.title || "No Track Selected"}
@@ -344,7 +344,7 @@ export function NowPlayingPanel() {
         </div>
 
         {/* Scrubbable Progress Bar */}
-        <div className="mt-5">
+        <div className="mt-4">
           <div
             ref={scrubTrackRef}
             onPointerDown={handleScrubDown}
@@ -390,7 +390,7 @@ export function NowPlayingPanel() {
         </div>
 
         {/* Transport Controls */}
-        <div className="mt-6 flex items-center justify-between px-2">
+        <div className="mt-4 flex items-center justify-between px-2">
           <motion.button
             type="button"
             whileTap={{ scale: 0.85 }}
