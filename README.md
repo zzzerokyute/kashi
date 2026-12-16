@@ -41,6 +41,8 @@
 - **Sample-Accurate Dual-Stem Sing Mixer**: Schedules `instrumental.wav` and `vocals.wav` via Web Audio `AudioBufferSourceNode`s locked to the same hardware clock (zero drift) with a real-time vocal level slider (100% down to 0% karaoke).
 - **Effortless Link Queueing & Native Polish**: Paste or drag-and-drop YouTube / `yt-dlp` links (`⌘V`) with instant metadata prefetching, live SSE + fallback progress tracking, `.lrc` / `.ass` / `.vtt` exports, and macOS Control Center / media key integration.
 
+<img width="720" height="469" alt="demo" src="https://github.com/user-attachments/assets/edea3681-87d6-497d-9b8b-fad895903a30" />
+
 ## Installation
 
 Download the installer for your platform from the [Latest Release](https://github.com/zzzerokyute/kashi/releases/latest) (or browse [All Releases / Pre-Releases](https://github.com/zzzerokyute/kashi/releases)).
