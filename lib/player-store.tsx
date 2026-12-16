@@ -31,6 +31,7 @@ import {
   getHealth,
   getJob,
   getSong,
+  isTauriEnvironment,
   listJobs,
   listSongs,
   resolveBackendInfo,
@@ -275,9 +276,42 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [volume, muted, vocalLevel]);
 
   useEffect(() => {
-    const engine = engineRef.current;
+    const teardownClient = () => {
+      engineRef.current?.destroy();
+      for (const unsub of sseUnsubscribersRef.current.values()) {
+        unsub();
+      }
+      sseUnsubscribersRef.current.clear();
+      if (typeof navigator !== "undefined" && "mediaSession" in navigator) {
+        navigator.mediaSession.metadata = null;
+        navigator.mediaSession.playbackState = "none";
+      }
+    };
+
+    window.addEventListener("beforeunload", teardownClient);
+    window.addEventListener("pagehide", teardownClient);
+
+    let unlistenClose: (() => void) | undefined;
+    if (isTauriEnvironment()) {
+      void import("@tauri-apps/api/window")
+        .then(({ getCurrentWindow }) =>
+          getCurrentWindow().onCloseRequested(() => {
+            teardownClient();
+          }),
+        )
+        .then((unlisten) => {
+          unlistenClose = unlisten;
+        })
+        .catch(() => {
+          // ignore if window API unavailable
+        });
+    }
+
     return () => {
-      engine?.destroy();
+      window.removeEventListener("beforeunload", teardownClient);
+      window.removeEventListener("pagehide", teardownClient);
+      unlistenClose?.();
+      teardownClient();
     };
   }, []);
 

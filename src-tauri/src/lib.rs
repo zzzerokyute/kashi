@@ -60,7 +60,12 @@ pub fn run() {
     app.run(|app_handle, event| {
         if matches!(
             event,
-            tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            tauri::RunEvent::ExitRequested { .. }
+                | tauri::RunEvent::Exit
+                | tauri::RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::Destroyed,
+                    ..
+                }
         ) {
             if let Some(manager) = app_handle.try_state::<BackendManager>() {
                 manager.stop();

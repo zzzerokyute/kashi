@@ -125,6 +125,12 @@ impl BackendManager {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
 
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+
         let child = match cmd.spawn() {
             Ok(c) => c,
             Err(err) => {
@@ -156,8 +162,7 @@ impl BackendManager {
     pub fn stop(&self) {
         if let Ok(mut guard) = self.inner.lock() {
             if let Some(mut child) = guard.child.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                terminate_process_tree(&mut child);
             }
             guard.info.status = "stopped".to_string();
         }
@@ -315,6 +320,33 @@ impl BackendManager {
 
         self.set_error("Timed out waiting for utakit server to become ready".to_string());
     }
+}
+
+impl Drop for BackendInner {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            terminate_process_tree(&mut child);
+        }
+    }
+}
+
+fn terminate_process_tree(child: &mut Child) {
+    #[cfg(unix)]
+    {
+        let pgid = format!("-{}", child.id());
+        let _ = Command::new("kill").args(["-TERM", &pgid]).status();
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while Instant::now() < deadline {
+            if let Ok(Some(_)) = child.try_wait() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        let _ = Command::new("kill").args(["-KILL", &pgid]).status();
+    }
+
+    let _ = child.kill();
+    let _ = child.wait();
 }
 
 fn allocate_free_port() -> std::io::Result<u16> {
