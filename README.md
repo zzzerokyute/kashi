@@ -78,6 +78,21 @@ Kashi bundles `uv`, `ffmpeg`, and `crispasr` directly inside the app — **no ex
   ./Kashi_*.AppImage
   ```
 
+### Verify Downloads (SHA-256 & GPG)
+
+Each release includes `SHA256SUMS` and a detached GPG signature `SHA256SUMS.asc` (signed with maintainer key `3AD35BB441AEA570A32B209D1EC3F5348B0F4AF6`):
+
+- **macOS / Linux**:
+  ```bash
+  shasum -a 256 -c --ignore-missing SHA256SUMS   # or: sha256sum -c --ignore-missing SHA256SUMS
+  gpg --verify SHA256SUMS.asc SHA256SUMS
+  ```
+- **Windows (PowerShell)**:
+  ```powershell
+  Get-FileHash .\Kashi_* -Algorithm SHA256
+  ```
+  Compare the output against `SHA256SUMS` (and optionally verify `SHA256SUMS.asc` with Gpg4win / `gpg --verify`).
+
 ## Architecture
 
 ```mermaid
@@ -194,29 +209,38 @@ cargo check --manifest-path src-tauri/Cargo.toml
     libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
   ```
 
-### 2. End-User Runtime Requirements
+### 2. Bundled Runtime Binaries
 
-- **Lightweight pre-release installers** (default `pnpm tauri:build:*`): Kashi spawns `utakit serve` locally on first launch via `uvx` and lazily downloads ML weights (`Mel-Band RoFormer`, `MMS_FA`, `faster-whisper`, `MADLAD-400`) on first song processing. End users need `uv`, `ffmpeg`, and `crispasr` available on `PATH` (or via `mise`).
-- **Self-contained standalone bundles** (optional): Run the bundling script before `tauri:build` to embed a standalone `utakit` venv + `ffmpeg` + `crispasr` into `src-tauri/resources/` (ML weights still download lazily on first use):
-  - macOS / Linux: `./scripts/bundle-utakit.sh`
-  - Windows (PowerShell): `.\scripts\bundle-utakit.ps1`
+Before building release bundles, stage `uv`, `uvx`, static `ffmpeg`, and `crispasr` (plus sibling `.dylib` / `.so*` / `.dll` runtime libraries) into `src-tauri/resources/bin/`:
 
-### 3. Build & Publish Pre-Release Locally
+- macOS / Linux: `./scripts/bundle-utakit.sh`
+- Windows (PowerShell): `.\scripts\bundle-utakit.ps1`
+
+End users do not need any pre-installed runtime tools; `utakit` and ML model weights (`Mel-Band RoFormer`, `MMS_FA`, `faster-whisper`, `MADLAD-400`) are lazily fetched into Kashi's local cache on first launch/use.
+
+### 3. Build, Hash, Sign & Publish Locally
 
 1. Verify types, lint, static export, and Rust compilation:
    ```bash
    pnpm run typecheck && pnpm lint && pnpm build
    cargo check --manifest-path src-tauri/Cargo.toml
    ```
-2. Build installers on each target host (native Mac + VMPal Windows/Ubuntu VMs):
+2. Stage runtime binaries and build installers on each target host (native Mac + VMPal Windows/Ubuntu VMs):
    ```bash
-   pnpm tauri:build:macos-universal   # outputs in src-tauri/target/universal-apple-darwin/release/bundle/
-   pnpm tauri:build:win-arm64         # or win-x64 in Windows VM
-   pnpm tauri:build:linux-arm64       # in Ubuntu VM
+   ./scripts/bundle-utakit.sh && pnpm tauri:build:macos-arm64
+   ./scripts/bundle-utakit.sh && pnpm tauri:build:linux-arm64
+   .\scripts\bundle-utakit.ps1; pnpm tauri:build:win-x64
    ```
-3. Collect the built installers (`.dmg`, `.exe`/`.msi`, `.deb`/`.AppImage`) into a local `dist-release/` folder and publish a GitHub pre-release directly from this machine:
+3. Collect the built installers into a local `dist-release/` folder, generate `SHA256SUMS`, and detach-sign the checksum manifest with GPG:
+   ```bash
+   (cd dist-release && shasum -a 256 -- * > SHA256SUMS)
+   gpg --armor --detach-sign dist-release/SHA256SUMS
+   ```
+   > **Note**: GPG signing (`SHA256SUMS.asc`) verifies release integrity and maintainer authenticity. OS-level code signing / notarization (Apple Developer ID + `notarytool` on macOS, Authenticode on Windows) is separate and not yet enabled on alpha pre-releases.
+4. Publish (or update with `--clobber`) a GitHub pre-release directly from this machine:
    ```bash
    gh release create v0.1.0-alpha.1 dist-release/* \
+     --target devel \
      --prerelease \
      --title "Kashi v0.1.0-alpha.1" \
      --generate-notes
