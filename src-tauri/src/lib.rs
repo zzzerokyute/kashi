@@ -1,6 +1,6 @@
 mod backend;
 
-use backend::{BackendInfo, BackendManager};
+use backend::{BackendInfo, BackendManager, StorageInfo};
 use tauri::Manager;
 
 #[tauri::command]
@@ -12,6 +12,21 @@ fn get_backend_info(state: tauri::State<'_, BackendManager>) -> BackendInfo {
 fn restart_backend(state: tauri::State<'_, BackendManager>) -> BackendInfo {
     state.start();
     state.info()
+}
+
+#[tauri::command]
+fn delete_song(song_id: String, state: tauri::State<'_, BackendManager>) -> Result<(), String> {
+    state.delete_song(&song_id)
+}
+
+#[tauri::command]
+fn get_storage_info(state: tauri::State<'_, BackendManager>) -> StorageInfo {
+    state.storage_info()
+}
+
+#[tauri::command]
+fn open_data_dir(state: tauri::State<'_, BackendManager>) -> Result<(), String> {
+    state.open_data_dir()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -32,7 +47,13 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_backend_info, restart_backend])
+        .invoke_handler(tauri::generate_handler![
+            get_backend_info,
+            restart_backend,
+            delete_song,
+            get_storage_info,
+            open_data_dir,
+        ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 

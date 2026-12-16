@@ -113,6 +113,14 @@ export interface BackendInfo {
   launchMode: string;
 }
 
+export interface StorageInfo {
+  songsDir: string;
+  modelsDir: string;
+  songsBytes: number;
+  modelsBytes: number;
+  songCount: number;
+}
+
 export type PrimaryLyricMode = "native" | "romanized";
 export type RepeatMode = "off" | "all" | "one";
 export type RightPanelView = "lyrics" | "library";

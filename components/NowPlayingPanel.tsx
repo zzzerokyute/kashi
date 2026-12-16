@@ -18,10 +18,11 @@ import {
   SkipBack,
   SkipForward,
   Star,
+  Trash2,
 } from "lucide-react";
 import { formatRemainingTime, formatTime } from "@/lib/format";
 import { usePlayer } from "@/lib/player-store";
-import { songFileUrl } from "@/lib/utakit-client";
+import { isTauriEnvironment, songFileUrl } from "@/lib/utakit-client";
 
 export function NowPlayingPanel() {
   const {
@@ -44,12 +45,14 @@ export function NowPlayingPanel() {
     cycleRepeat,
     toggleFavorite,
     triggerExport,
+    deleteSong,
     submitUrls,
     subscribeTime,
     getTimeSnapshot,
   } = usePlayer();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [scrubHovered, setScrubHovered] = useState(false);
@@ -299,6 +302,35 @@ export function NowPlayingPanel() {
                     <RefreshCw className="h-3.5 w-3.5 text-white/65" />
                     <span>Re-process Song</span>
                   </button>
+
+                  {isTauriEnvironment() && (
+                    <>
+                      <div className="my-1 h-px bg-white/10" />
+                      {confirmDelete ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDelete(false);
+                            setMenuOpen(false);
+                            void deleteSong(activeSong.id);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-xl bg-red-500/25 px-2.5 py-1.5 text-left text-red-100 transition-colors hover:bg-red-500/35"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 text-red-200" />
+                          <span>Confirm Delete</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDelete(true)}
+                          className="flex w-full items-center gap-2 rounded-xl px-2.5 py-1.5 text-left text-red-200/85 transition-colors hover:bg-red-500/15 hover:text-red-100"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete Song</span>
+                        </button>
+                      )}
+                    </>
+                  )}
 
                   {exportFeedback && (
                     <div className="mt-1 rounded-xl bg-emerald-500/20 px-2.5 py-1.5 text-[11px] text-emerald-200">

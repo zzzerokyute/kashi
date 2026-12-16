@@ -19,6 +19,16 @@ pub struct BackendInfo {
     pub launch_mode: String,
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StorageInfo {
+    pub songs_dir: String,
+    pub models_dir: String,
+    pub songs_bytes: u64,
+    pub models_bytes: u64,
+    pub song_count: usize,
+}
+
 #[derive(Debug)]
 struct BackendInner {
     info: BackendInfo,
@@ -153,6 +163,90 @@ impl BackendManager {
         }
     }
 
+    pub fn delete_song(&self, song_id: &str) -> Result<(), String> {
+        let trimmed = song_id.trim();
+        if trimmed.is_empty()
+            || trimmed == "."
+            || trimmed == ".."
+            || trimmed.contains('/')
+            || trimmed.contains('\\')
+        {
+            return Err("Invalid song id".to_string());
+        }
+
+        let data_dir = self
+            .inner
+            .lock()
+            .map(|g| g.data_dir.clone())
+            .map_err(|_| "Backend state lock poisoned".to_string())?;
+
+        let target = data_dir.join(trimmed);
+        if target.is_dir() {
+            std::fs::remove_dir_all(&target)
+                .map_err(|e| format!("Failed to delete song directory: {e}"))?;
+        }
+        Ok(())
+    }
+
+    pub fn storage_info(&self) -> StorageInfo {
+        let (data_dir, cache_dir) = self
+            .inner
+            .lock()
+            .map(|g| (g.data_dir.clone(), g.cache_dir.clone()))
+            .unwrap_or_else(|_| (PathBuf::new(), PathBuf::new()));
+
+        let song_count = std::fs::read_dir(&data_dir)
+            .ok()
+            .map(|entries| {
+                entries
+                    .filter_map(|e| e.ok())
+                    .filter(|e| e.path().join("song.json").is_file())
+                    .count()
+            })
+            .unwrap_or(0);
+
+        StorageInfo {
+            songs_dir: data_dir.to_string_lossy().to_string(),
+            models_dir: cache_dir.to_string_lossy().to_string(),
+            songs_bytes: dir_size_bytes(&data_dir),
+            models_bytes: dir_size_bytes(&cache_dir),
+            song_count,
+        }
+    }
+
+    pub fn open_data_dir(&self) -> Result<(), String> {
+        let data_dir = self
+            .inner
+            .lock()
+            .map(|g| g.data_dir.clone())
+            .map_err(|_| "Backend state lock poisoned".to_string())?;
+
+        let _ = std::fs::create_dir_all(&data_dir);
+
+        #[cfg(target_os = "macos")]
+        let mut cmd = {
+            let mut c = Command::new("open");
+            c.arg(&data_dir);
+            c
+        };
+        #[cfg(target_os = "linux")]
+        let mut cmd = {
+            let mut c = Command::new("xdg-open");
+            c.arg(&data_dir);
+            c
+        };
+        #[cfg(target_os = "windows")]
+        let mut cmd = {
+            let mut c = Command::new("explorer");
+            c.arg(&data_dir);
+            c
+        };
+
+        cmd.spawn()
+            .map_err(|e| format!("Failed to open songs folder: {e}"))?;
+        Ok(())
+    }
+
     fn set_error(&self, message: String) {
         if let Ok(mut guard) = self.inner.lock() {
             guard.info.status = "error".to_string();
@@ -226,6 +320,24 @@ impl BackendManager {
 fn allocate_free_port() -> std::io::Result<u16> {
     let listener = TcpListener::bind("127.0.0.1:0")?;
     Ok(listener.local_addr()?.port())
+}
+
+fn dir_size_bytes(path: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(path) else {
+        return 0;
+    };
+    let mut total: u64 = 0;
+    for entry in entries.filter_map(|e| e.ok()) {
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        } else if meta.is_dir() {
+            total = total.saturating_add(dir_size_bytes(&entry.path()));
+        }
+    }
+    total
 }
 
 fn check_http_health(port: u16) -> bool {

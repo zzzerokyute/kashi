@@ -10,10 +10,11 @@ import {
   Play,
   Search,
   Star,
+  Trash2,
 } from "lucide-react";
 import { STAGE_LABELS, formatTime, stageProgressPercent } from "@/lib/format";
 import { usePlayer } from "@/lib/player-store";
-import { songFileUrl } from "@/lib/utakit-client";
+import { isTauriEnvironment, songFileUrl } from "@/lib/utakit-client";
 
 export function LibraryQueueView() {
   const {
@@ -26,6 +27,7 @@ export function LibraryQueueView() {
     defaultTranslateLang,
     playSongById,
     toggleFavorite,
+    deleteSong,
     setRightView,
     submitUrls,
   } = usePlayer();
@@ -254,8 +256,22 @@ export function LibraryQueueView() {
                     </p>
                   </div>
 
-                  {/* Right meta: Favorite + Duration */}
-                  <div className="flex shrink-0 items-center gap-2.5 pr-1">
+                  {/* Right meta: Favorite, Delete + Duration */}
+                  <div className="flex shrink-0 items-center gap-2 pr-1">
+                    {isTauriEnvironment() && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void deleteSong(song.id);
+                        }}
+                        className="rounded-full p-1 text-white/40 opacity-0 transition-opacity hover:text-red-300 group-hover:opacity-100"
+                        title="Delete song"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+
                     <button
                       type="button"
                       onClick={(e) => {

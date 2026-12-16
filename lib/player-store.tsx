@@ -26,6 +26,7 @@ import type {
 } from "./types";
 import {
   createJob,
+  deleteSongLocal,
   exportSong,
   getHealth,
   getSong,
@@ -99,6 +100,7 @@ interface PlayerContextValue {
     options: { translateTo: string | null; lyricsText?: string; force?: boolean },
   ) => Promise<void>;
   triggerExport: (songId: string, formats: string[], translationLang?: string | null) => Promise<string[]>;
+  deleteSong: (songId: string) => Promise<void>;
   refreshLibrary: () => Promise<void>;
   restartBackend: () => Promise<void>;
   subscribeTime: (listener: (snap: AudioClockSnapshot) => void) => () => void;
@@ -533,6 +535,74 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     [backend.baseUrl],
   );
 
+  const deleteSong = useCallback(
+    async (songId: string) => {
+      await deleteSongLocal(songId);
+      songCacheRef.current.delete(songId);
+
+      const remaining = songs.filter((s) => s.id !== songId);
+      setSongs(remaining);
+
+      if (activeSongIdRef.current === songId) {
+        engineRef.current?.pause();
+        setActiveSongId(null);
+        setActiveSong(null);
+        setIsPlaying(false);
+        setPalette(DEFAULT_PALETTE);
+        if (remaining.length > 0) {
+          void playSongById(remaining[0].id, false);
+        }
+      }
+    },
+    [songs, playSongById],
+  );
+
+  // macOS Control Center / AirPods / Media Keys integration
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    if (activeSong) {
+      const thumbUrl =
+        activeSong.files.thumbnail && backend.baseUrl
+          ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
+          : null;
+      ms.metadata = new MediaMetadata({
+        title: activeSong.title,
+        artist: activeSong.artist || "Unknown Artist",
+        album: activeSong.album || "",
+        artwork: thumbUrl ? [{ src: thumbUrl }] : [],
+      });
+    } else {
+      ms.metadata = null;
+    }
+    ms.playbackState = isPlaying ? "playing" : "paused";
+  }, [activeSong, backend.baseUrl, isPlaying]);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) {
+      return;
+    }
+    const ms = navigator.mediaSession;
+    ms.setActionHandler("play", () => void engineRef.current?.play());
+    ms.setActionHandler("pause", () => engineRef.current?.pause());
+    ms.setActionHandler("previoustrack", () => prevTrack());
+    ms.setActionHandler("nexttrack", () => nextTrack());
+    ms.setActionHandler("seekto", (details) => {
+      if (typeof details.seekTime === "number") {
+        engineRef.current?.seek(details.seekTime);
+      }
+    });
+    return () => {
+      ms.setActionHandler("play", null);
+      ms.setActionHandler("pause", null);
+      ms.setActionHandler("previoustrack", null);
+      ms.setActionHandler("nexttrack", null);
+      ms.setActionHandler("seekto", null);
+    };
+  }, [prevTrack, nextTrack]);
+
   const restartBackend = useCallback(async () => {
     setBackend((prev) => ({ ...prev, status: "starting", error: null }));
     const info = await restartTauriBackend();
@@ -594,6 +664,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setDefaultTranslateLang,
       submitUrls,
       triggerExport,
+      deleteSong,
       refreshLibrary,
       restartBackend,
       subscribeTime,
@@ -641,6 +712,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       setDefaultTranslateLang,
       submitUrls,
       triggerExport,
+      deleteSong,
       refreshLibrary,
       restartBackend,
       subscribeTime,

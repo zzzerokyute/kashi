@@ -6,6 +6,7 @@ import type {
   PipelineEvent,
   Song,
   SongSummary,
+  StorageInfo,
 } from "./types";
 
 const DEFAULT_BROWSER_BACKEND =
@@ -38,6 +39,26 @@ export async function restartTauriBackend(): Promise<BackendInfo | null> {
   if (!isTauriEnvironment()) return null;
   const { invoke } = await import("@tauri-apps/api/core");
   return invoke<BackendInfo>("restart_backend");
+}
+
+export async function deleteSongLocal(songId: string): Promise<void> {
+  if (!isTauriEnvironment()) {
+    throw new Error("Deleting songs is only available in the desktop app");
+  }
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("delete_song", { songId });
+}
+
+export async function getStorageInfo(): Promise<StorageInfo | null> {
+  if (!isTauriEnvironment()) return null;
+  const { invoke } = await import("@tauri-apps/api/core");
+  return invoke<StorageInfo>("get_storage_info");
+}
+
+export async function openSongsFolder(): Promise<void> {
+  if (!isTauriEnvironment()) return;
+  const { invoke } = await import("@tauri-apps/api/core");
+  await invoke("open_data_dir");
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
