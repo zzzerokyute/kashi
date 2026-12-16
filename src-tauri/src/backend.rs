@@ -573,14 +573,26 @@ fn resolve_executable(name: &str, path_env: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+fn bundled_bin_dirs(resource_dir: Option<&Path>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(res_dir) = resource_dir {
+        for candidate in [res_dir.join("resources").join("bin"), res_dir.join("bin")] {
+            if candidate.is_dir() {
+                dirs.push(candidate);
+            }
+        }
+    }
+    dirs
+}
+
 fn resolve_bundled_or_path(name: &str, resource_dir: Option<&Path>, path_env: &str) -> PathBuf {
     #[cfg(windows)]
     let exe_name = format!("{name}.exe");
     #[cfg(not(windows))]
     let exe_name = name.to_string();
 
-    if let Some(res_dir) = resource_dir {
-        let bundled = res_dir.join("bin").join(&exe_name);
+    for bin_dir in bundled_bin_dirs(resource_dir) {
+        let bundled = bin_dir.join(&exe_name);
         if bundled.is_file() {
             return bundled;
         }
@@ -711,8 +723,8 @@ fn resolve_tool_binary(
     #[cfg(not(windows))]
     let sub_rel = sub_path.to_string();
 
-    if let Some(res_dir) = resource_dir {
-        let bundled = res_dir.join("bin").join(&exe_name);
+    for bin_dir in bundled_bin_dirs(resource_dir) {
+        let bundled = bin_dir.join(&exe_name);
         if bundled.is_file() {
             return Some(bundled);
         }
@@ -775,7 +787,7 @@ fn configure_env(
         path_env,
     );
 
-    let mut effective_dirs: Vec<PathBuf> = Vec::new();
+    let mut effective_dirs: Vec<PathBuf> = bundled_bin_dirs(resource_dir);
     if let Some(ref bin) = ffmpeg_bin {
         if let Some(parent) = bin.parent() {
             effective_dirs.push(parent.to_path_buf());
@@ -788,7 +800,13 @@ fn configure_env(
         }
         cmd.env("UTAKIT_CRISPASR", bin);
     }
-    effective_dirs.extend(std::env::split_paths(path_env));
+    for dir in std::env::split_paths(path_env) {
+        let dir_str = dir.to_string_lossy().to_ascii_lowercase();
+        if dir_str.contains("mise/shims") || dir_str.contains("mise\\shims") {
+            continue;
+        }
+        effective_dirs.push(dir);
+    }
 
     let uv_cache_root = cache_dir.join("uv");
     cmd.env("PATH", join_paths_os(&effective_dirs))
@@ -798,5 +816,6 @@ fn configure_env(
         .env("XDG_CACHE_HOME", cache_dir)
         .env("UV_CACHE_DIR", uv_cache_root.join("cache"))
         .env("UV_TOOL_DIR", uv_cache_root.join("tools"))
-        .env("UV_PYTHON_INSTALL_DIR", uv_cache_root.join("python"));
+        .env("UV_PYTHON_INSTALL_DIR", uv_cache_root.join("python"))
+        .env("UV_PYTHON_PREFERENCE", "only-managed");
 }
