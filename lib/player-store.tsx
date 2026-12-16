@@ -1,0 +1,694 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { StemAudioEngine, type AudioClockSnapshot } from "./audio-engine";
+import { DEFAULT_PALETTE, extractPaletteFromImage, type AmbientPalette } from "./color-extract";
+import type {
+  BackendInfo,
+  HealthResponse,
+  JobCreateRequest,
+  JobRecord,
+  LyricLine,
+  LyricsDisplayPrefs,
+  RepeatMode,
+  RightPanelView,
+  Song,
+  SongSummary,
+} from "./types";
+import {
+  createJob,
+  exportSong,
+  getHealth,
+  getSong,
+  listJobs,
+  listSongs,
+  resolveBackendInfo,
+  restartTauriBackend,
+  songFileUrl,
+  subscribeJobEvents,
+} from "./utakit-client";
+
+const FAVORITES_KEY = "kashi.favorites.v1";
+const LYRICS_PREFS_KEY = "kashi.lyricsPrefs.v1";
+const VOLUME_KEY = "kashi.volume.v1";
+const VOCAL_LEVEL_KEY = "kashi.vocalLevel.v1";
+const TRANSLATE_LANG_KEY = "kashi.defaultTranslateLang.v1";
+
+const DEFAULT_LYRICS_PREFS: LyricsDisplayPrefs = {
+  primary: "native",
+  showSecondaryPair: true,
+  showTranslation: false,
+  translationLang: "en",
+  showIpa: false,
+};
+
+interface PlayerContextValue {
+  backend: BackendInfo;
+  health: HealthResponse | null;
+  songs: SongSummary[];
+  activeSong: Song | null;
+  activeSongId: string | null;
+  palette: AmbientPalette;
+  jobs: JobRecord[];
+  isPlaying: boolean;
+  isLoadingAudio: boolean;
+  hasStems: boolean;
+  audioError: string | null;
+  volume: number;
+  muted: boolean;
+  vocalLevel: number;
+  shuffle: boolean;
+  repeat: RepeatMode;
+  favorites: Set<string>;
+  lyricsPrefs: LyricsDisplayPrefs;
+  defaultTranslateLang: string;
+  rightView: RightPanelView;
+  compactMode: boolean;
+  addModalOpen: boolean;
+  addModalInitialUrls: string;
+  setRightView: (view: RightPanelView) => void;
+  setCompactMode: (compact: boolean) => void;
+  openAddModal: (initialUrls?: string) => void;
+  closeAddModal: () => void;
+  playSongById: (songId: string, autoplay?: boolean) => Promise<void>;
+  togglePlay: () => Promise<void>;
+  seek: (time: number) => void;
+  nextTrack: () => void;
+  prevTrack: () => void;
+  setVolume: (vol: number) => void;
+  toggleMute: () => void;
+  setVocalLevel: (level: number) => void;
+  toggleShuffle: () => void;
+  cycleRepeat: () => void;
+  toggleFavorite: (songId: string) => void;
+  updateLyricsPrefs: (patch: Partial<LyricsDisplayPrefs>) => void;
+  setDefaultTranslateLang: (lang: string) => void;
+  submitUrls: (
+    urls: string[],
+    options: { translateTo: string | null; lyricsText?: string; force?: boolean },
+  ) => Promise<void>;
+  triggerExport: (songId: string, formats: string[], translationLang?: string | null) => Promise<string[]>;
+  refreshLibrary: () => Promise<void>;
+  restartBackend: () => Promise<void>;
+  subscribeTime: (listener: (snap: AudioClockSnapshot) => void) => () => void;
+  getTimeSnapshot: () => AudioClockSnapshot;
+}
+
+const PlayerContext = createContext<PlayerContextValue | null>(null);
+
+function readStoredJson<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function PlayerProvider({ children }: { children: React.ReactNode }) {
+  const engineRef = useRef<StemAudioEngine | null>(null);
+  if (!engineRef.current && typeof window !== "undefined") {
+    engineRef.current = new StemAudioEngine();
+  }
+
+  const [backend, setBackend] = useState<BackendInfo>({
+    baseUrl: "",
+    status: "starting",
+    error: null,
+    dataDir: "",
+    launchMode: "",
+  });
+  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [songs, setSongs] = useState<SongSummary[]>([]);
+  const [activeSongId, setActiveSongId] = useState<string | null>(null);
+  const [activeSong, setActiveSong] = useState<Song | null>(null);
+  const [palette, setPalette] = useState<AmbientPalette>(DEFAULT_PALETTE);
+  const [jobs, setJobs] = useState<JobRecord[]>([]);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [hasStems, setHasStems] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+
+  const [volume, setVolumeState] = useState<number>(() => readStoredJson(VOLUME_KEY, 0.85));
+  const [muted, setMutedState] = useState(false);
+  const [vocalLevel, setVocalLevelState] = useState<number>(() =>
+    readStoredJson(VOCAL_LEVEL_KEY, 1.0),
+  );
+  const [shuffle, setShuffle] = useState(false);
+  const [repeat, setRepeat] = useState<RepeatMode>("off");
+
+  const [favorites, setFavorites] = useState<Set<string>>(
+    () => new Set(readStoredJson<string[]>(FAVORITES_KEY, [])),
+  );
+  const [lyricsPrefs, setLyricsPrefs] = useState<LyricsDisplayPrefs>(() => ({
+    ...DEFAULT_LYRICS_PREFS,
+    ...readStoredJson<Partial<LyricsDisplayPrefs>>(LYRICS_PREFS_KEY, {}),
+  }));
+  const [defaultTranslateLang, setDefaultTranslateLangState] = useState<string>(() =>
+    readStoredJson(TRANSLATE_LANG_KEY, "en"),
+  );
+
+  const [rightView, setRightView] = useState<RightPanelView>("lyrics");
+  const [compactMode, setCompactMode] = useState(false);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [addModalInitialUrls, setAddModalInitialUrls] = useState("");
+
+  const songCacheRef = useRef(new Map<string, Song>());
+  const sseUnsubscribersRef = useRef(new Map<string, () => void>());
+  const activeSongIdRef = useRef<string | null>(null);
+  activeSongIdRef.current = activeSongId;
+
+  // Sync audio engine state
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    engine.setVolume(volume);
+    engine.setMuted(muted);
+    engine.setVocalLevel(vocalLevel);
+
+    const unsubState = engine.subscribeState((state) => {
+      setIsPlaying(state.isPlaying);
+      setIsLoadingAudio(state.isLoading);
+      setHasStems(state.hasStems);
+      setAudioError(state.error);
+    });
+
+    return () => {
+      unsubState();
+    };
+  }, [volume, muted, vocalLevel]);
+
+  useEffect(() => {
+    const engine = engineRef.current;
+    return () => {
+      engine?.destroy();
+    };
+  }, []);
+
+  const refreshLibrary = useCallback(async (baseOverride?: string) => {
+    const base = baseOverride || backend.baseUrl;
+    if (!base) return;
+    try {
+      const [fetchedSongs, fetchedJobs] = await Promise.all([
+        listSongs(base),
+        listJobs(base).catch(() => [] as JobRecord[]),
+      ]);
+      setSongs(fetchedSongs);
+      setJobs(fetchedJobs);
+    } catch {
+      // ignore transient network errors
+    }
+  }, [backend.baseUrl]);
+
+  // Poll Tauri backend status until ready
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const poll = async () => {
+      try {
+        const info = await resolveBackendInfo();
+        if (cancelled) return;
+        setBackend(info);
+
+        if (info.status === "ready" && info.baseUrl) {
+          try {
+            const h = await getHealth(info.baseUrl);
+            if (!cancelled) setHealth(h);
+          } catch {
+            // health probe optional if still warming
+          }
+          await refreshLibrary(info.baseUrl);
+          return;
+        }
+
+        if (info.status === "starting") {
+          timer = setTimeout(poll, 450);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setBackend((prev) => ({
+            ...prev,
+            status: "error",
+            error: err instanceof Error ? err.message : "Failed to connect to backend",
+          }));
+        }
+      }
+    };
+
+    void poll();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [refreshLibrary]);
+
+  const playSongById = useCallback(
+    async (songId: string, autoplay = true) => {
+      if (!backend.baseUrl || !engineRef.current) return;
+      setActiveSongId(songId);
+      setIsLoadingAudio(true);
+
+      try {
+        let song = songCacheRef.current.get(songId);
+        if (!song) {
+          song = await getSong(backend.baseUrl, songId);
+          songCacheRef.current.set(songId, song);
+        }
+        setActiveSong(song);
+
+        // Auto-pick available translation language if current one is missing
+        const availableLangs = new Set<string>();
+        for (const line of song.lines) {
+          for (const key of Object.keys(line.translation || {})) {
+            availableLangs.add(key);
+          }
+        }
+        if (availableLangs.size > 0) {
+          setLyricsPrefs((prev) => {
+            if (availableLangs.has(prev.translationLang)) return prev;
+            const next = { ...prev, translationLang: Array.from(availableLangs)[0] };
+            window.localStorage.setItem(LYRICS_PREFS_KEY, JSON.stringify(next));
+            return next;
+          });
+        }
+
+        if (song.files.thumbnail) {
+          const thumbUrl = songFileUrl(backend.baseUrl, song.id, song.files.thumbnail);
+          void extractPaletteFromImage(thumbUrl, song.id).then((extracted) => {
+            if (activeSongIdRef.current === song!.id) {
+              setPalette(extracted);
+            }
+          });
+        } else {
+          setPalette(DEFAULT_PALETTE);
+        }
+
+        await engineRef.current.load(song, backend.baseUrl, autoplay);
+      } catch (err) {
+        setIsLoadingAudio(false);
+        setAudioError(err instanceof Error ? err.message : "Failed to load song");
+      }
+    },
+    [backend.baseUrl],
+  );
+
+  // Auto-select first song on initial library load if none is active
+  useEffect(() => {
+    if (!activeSongId && songs.length > 0 && backend.status === "ready") {
+      void playSongById(songs[0].id, false);
+    }
+  }, [songs, activeSongId, backend.status, playSongById]);
+
+  const nextTrack = useCallback(() => {
+    if (songs.length === 0) return;
+    if (repeat === "one" && activeSongId) {
+      engineRef.current?.seek(0);
+      void engineRef.current?.play();
+      return;
+    }
+
+    const currentIdx = songs.findIndex((s) => s.id === activeSongId);
+    if (shuffle && songs.length > 1) {
+      let nextIdx = currentIdx;
+      while (nextIdx === currentIdx) {
+        nextIdx = Math.floor(Math.random() * songs.length);
+      }
+      void playSongById(songs[nextIdx].id, true);
+      return;
+    }
+
+    const nextIdx = currentIdx + 1;
+    if (nextIdx < songs.length) {
+      void playSongById(songs[nextIdx].id, true);
+    } else if (repeat === "all") {
+      void playSongById(songs[0].id, true);
+    }
+  }, [songs, activeSongId, repeat, shuffle, playSongById]);
+
+  const prevTrack = useCallback(() => {
+    if (songs.length === 0) return;
+    const snap = engineRef.current?.getSnapshot();
+    if (snap && snap.currentTime > 3) {
+      engineRef.current?.seek(0);
+      return;
+    }
+    const currentIdx = songs.findIndex((s) => s.id === activeSongId);
+    const prevIdx = currentIdx <= 0 ? songs.length - 1 : currentIdx - 1;
+    void playSongById(songs[prevIdx].id, true);
+  }, [songs, activeSongId, playSongById]);
+
+  // Wire track end -> auto-advance
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    return engine.onEnded(() => {
+      nextTrack();
+    });
+  }, [nextTrack]);
+
+  const togglePlay = useCallback(async () => {
+    await engineRef.current?.togglePlay();
+  }, []);
+
+  const seek = useCallback((time: number) => {
+    engineRef.current?.seek(time);
+  }, []);
+
+  const setVolume = useCallback((vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setVolumeState(clamped);
+    setMutedState(false);
+    engineRef.current?.setVolume(clamped);
+    engineRef.current?.setMuted(false);
+    window.localStorage.setItem(VOLUME_KEY, JSON.stringify(clamped));
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setMutedState((prev) => {
+      const next = !prev;
+      engineRef.current?.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const setVocalLevel = useCallback((level: number) => {
+    const clamped = Math.max(0, Math.min(1, level));
+    setVocalLevelState(clamped);
+    engineRef.current?.setVocalLevel(clamped);
+    window.localStorage.setItem(VOCAL_LEVEL_KEY, JSON.stringify(clamped));
+  }, []);
+
+  const toggleShuffle = useCallback(() => setShuffle((s) => !s), []);
+
+  const cycleRepeat = useCallback(() => {
+    setRepeat((r) => (r === "off" ? "all" : r === "all" ? "one" : "off"));
+  }, []);
+
+  const toggleFavorite = useCallback((songId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(songId)) {
+        next.delete(songId);
+      } else {
+        next.add(songId);
+      }
+      window.localStorage.setItem(FAVORITES_KEY, JSON.stringify(Array.from(next)));
+      return next;
+    });
+  }, []);
+
+  const updateLyricsPrefs = useCallback((patch: Partial<LyricsDisplayPrefs>) => {
+    setLyricsPrefs((prev) => {
+      const next = { ...prev, ...patch };
+      window.localStorage.setItem(LYRICS_PREFS_KEY, JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
+  const setDefaultTranslateLang = useCallback((lang: string) => {
+    setDefaultTranslateLangState(lang);
+    window.localStorage.setItem(TRANSLATE_LANG_KEY, JSON.stringify(lang));
+  }, []);
+
+  const openAddModal = useCallback((initialUrls = "") => {
+    setAddModalInitialUrls(initialUrls);
+    setAddModalOpen(true);
+  }, []);
+
+  const closeAddModal = useCallback(() => {
+    setAddModalOpen(false);
+    setAddModalInitialUrls("");
+  }, []);
+
+  const attachJobStream = useCallback(
+    (jobId: string, baseUrl: string, autoPlayIfIdle: boolean) => {
+      if (sseUnsubscribersRef.current.has(jobId)) return;
+
+      const unsub = subscribeJobEvents(baseUrl, jobId, {
+        onEvent: (event) => {
+          setJobs((prev) =>
+            prev.map((j) =>
+              j.id === jobId
+                ? {
+                    ...j,
+                    status: "running",
+                    stage: event.stage ?? j.stage,
+                    song_id: event.song_id ?? j.song_id,
+                  }
+                : j,
+            ),
+          );
+        },
+        onTerminal: (event) => {
+          sseUnsubscribersRef.current.delete(jobId);
+          setJobs((prev) =>
+            prev.map((j) =>
+              j.id === jobId
+                ? {
+                    ...j,
+                    status: event.status,
+                    stage: event.status === "completed" ? "complete" : j.stage,
+                    song_id: event.song_id ?? j.song_id,
+                    error: event.error ?? null,
+                  }
+                : j,
+            ),
+          );
+          if (event.status === "completed") {
+            if (event.song_id) {
+              songCacheRef.current.delete(event.song_id);
+            }
+            void refreshLibrary(baseUrl);
+            if (autoPlayIfIdle && event.song_id && !activeSongIdRef.current) {
+              void playSongById(event.song_id, true);
+              setRightView("lyrics");
+            }
+          }
+        },
+      });
+
+      sseUnsubscribersRef.current.set(jobId, unsub);
+    },
+    [playSongById, refreshLibrary],
+  );
+
+  useEffect(() => {
+    const unsubs = sseUnsubscribersRef.current;
+    return () => {
+      for (const unsub of unsubs.values()) {
+        unsub();
+      }
+      unsubs.clear();
+    };
+  }, []);
+
+  const submitUrls = useCallback(
+    async (
+      urls: string[],
+      options: { translateTo: string | null; lyricsText?: string; force?: boolean },
+    ) => {
+      if (!backend.baseUrl) throw new Error("Backend is not ready yet");
+      const base = backend.baseUrl;
+
+      for (let i = 0; i < urls.length; i += 1) {
+        const payload: JobCreateRequest = {
+          url: urls[i],
+          translate_to: options.translateTo || null,
+          lyrics_text: i === 0 && options.lyricsText?.trim() ? options.lyricsText : null,
+          fetch_lyrics: true,
+          force: Boolean(options.force),
+        };
+        const created = await createJob(base, payload);
+        setJobs((prev) => [created, ...prev]);
+        attachJobStream(created.id, base, i === 0);
+      }
+
+      setRightView("library");
+    },
+    [attachJobStream, backend.baseUrl],
+  );
+
+  const triggerExport = useCallback(
+    async (songId: string, formats: string[], translationLang?: string | null) => {
+      if (!backend.baseUrl) return [];
+      const res = await exportSong(backend.baseUrl, songId, formats, translationLang);
+      return res.exports;
+    },
+    [backend.baseUrl],
+  );
+
+  const restartBackend = useCallback(async () => {
+    setBackend((prev) => ({ ...prev, status: "starting", error: null }));
+    const info = await restartTauriBackend();
+    if (info) setBackend(info);
+  }, []);
+
+  const subscribeTime = useCallback((listener: (snap: AudioClockSnapshot) => void) => {
+    if (!engineRef.current) return () => {};
+    return engineRef.current.subscribeTime(listener);
+  }, []);
+
+  const getTimeSnapshot = useCallback(() => {
+    return engineRef.current?.getSnapshot() ?? { currentTime: 0, duration: 0 };
+  }, []);
+
+  const value = useMemo<PlayerContextValue>(
+    () => ({
+      backend,
+      health,
+      songs,
+      activeSong,
+      activeSongId,
+      palette,
+      jobs,
+      isPlaying,
+      isLoadingAudio,
+      hasStems,
+      audioError,
+      volume,
+      muted,
+      vocalLevel,
+      shuffle,
+      repeat,
+      favorites,
+      lyricsPrefs,
+      defaultTranslateLang,
+      rightView,
+      compactMode,
+      addModalOpen,
+      addModalInitialUrls,
+      setRightView,
+      setCompactMode,
+      openAddModal,
+      closeAddModal,
+      playSongById,
+      togglePlay,
+      seek,
+      nextTrack,
+      prevTrack,
+      setVolume,
+      toggleMute,
+      setVocalLevel,
+      toggleShuffle,
+      cycleRepeat,
+      toggleFavorite,
+      updateLyricsPrefs,
+      setDefaultTranslateLang,
+      submitUrls,
+      triggerExport,
+      refreshLibrary,
+      restartBackend,
+      subscribeTime,
+      getTimeSnapshot,
+    }),
+    [
+      backend,
+      health,
+      songs,
+      activeSong,
+      activeSongId,
+      palette,
+      jobs,
+      isPlaying,
+      isLoadingAudio,
+      hasStems,
+      audioError,
+      volume,
+      muted,
+      vocalLevel,
+      shuffle,
+      repeat,
+      favorites,
+      lyricsPrefs,
+      defaultTranslateLang,
+      rightView,
+      compactMode,
+      addModalOpen,
+      addModalInitialUrls,
+      openAddModal,
+      closeAddModal,
+      playSongById,
+      togglePlay,
+      seek,
+      nextTrack,
+      prevTrack,
+      setVolume,
+      toggleMute,
+      setVocalLevel,
+      toggleShuffle,
+      cycleRepeat,
+      toggleFavorite,
+      updateLyricsPrefs,
+      setDefaultTranslateLang,
+      submitUrls,
+      triggerExport,
+      refreshLibrary,
+      restartBackend,
+      subscribeTime,
+      getTimeSnapshot,
+    ],
+  );
+
+  return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+}
+
+export function usePlayer(): PlayerContextValue {
+  const ctx = useContext(PlayerContext);
+  if (!ctx) throw new Error("usePlayer must be used within PlayerProvider");
+  return ctx;
+}
+
+/**
+ * Subscribes to the audio clock and ONLY triggers a React re-render
+ * when the active lyric line index actually changes.
+ */
+export function useActiveLineIndex(lines: LyricLine[]): number {
+  const { subscribeTime, getTimeSnapshot } = usePlayer();
+  const activeIdxRef = useRef(-1);
+
+  return useSyncExternalStore(
+    (onStoreChange) =>
+      subscribeTime(({ currentTime }) => {
+        const nextIdx = findActiveLineIndex(lines, currentTime);
+        if (nextIdx !== activeIdxRef.current) {
+          activeIdxRef.current = nextIdx;
+          onStoreChange();
+        }
+      }),
+    () => {
+      const idx = findActiveLineIndex(lines, getTimeSnapshot().currentTime);
+      activeIdxRef.current = idx;
+      return idx;
+    },
+    () => -1,
+  );
+}
+
+export function findActiveLineIndex(lines: LyricLine[], time: number): number {
+  if (lines.length === 0) return -1;
+  // Slight anticipation offset (80ms) feels snappier for lyrics
+  const t = time + 0.08;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (t >= line.start && t <= line.end) {
+      return i;
+    }
+    if (t < line.start) {
+      return -1;
+    }
+  }
+  return lines.length - 1;
+}
