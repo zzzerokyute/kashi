@@ -104,7 +104,7 @@ export function TopBar() {
 
   return (
     <header
-      className={`app-drag-region relative z-30 flex h-16 shrink-0 items-center justify-between px-5 pt-2 transition-[padding] duration-300 ${
+      className={`app-drag-region relative z-30 flex h-16 shrink-0 items-start justify-between px-5 pt-3 transition-[padding] duration-300 ${
         isFullscreen ? "pl-5" : "pl-[88px]"
       }`}
     >
