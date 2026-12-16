@@ -1,12 +1,17 @@
 "use client";
 
+import { useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import { ClipboardPaste, Loader2, Plus } from "lucide-react";
 import { extractUrlsFromText } from "@/lib/format";
 import { usePlayer } from "@/lib/player-store";
+import { isMacPlatform } from "@/lib/utakit-client";
+
+const noopSubscribe = () => () => {};
 
 export function EmptyState() {
   const { backend, openAddModal, jobs } = usePlayer();
+  const isMac = useSyncExternalStore(noopSubscribe, isMacPlatform, () => true);
 
   const hasActiveJob = jobs.some((j) => j.status === "queued" || j.status === "running");
 
@@ -62,7 +67,7 @@ export function EmptyState() {
         </div>
 
         <p className="mt-5 text-[11.5px] text-white/40">
-          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/75">⌘V</kbd> anywhere to quick-add
+          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/75">{isMac ? "⌘V" : "Ctrl+V"}</kbd> anywhere to quick-add
           {backend.status === "starting" ? " · Starting local utakit server…" : ""}
         </p>
       </motion.div>

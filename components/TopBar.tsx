@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { motion } from "motion/react";
 import {
   AlertCircle,
@@ -15,7 +15,9 @@ import {
   VolumeX,
 } from "lucide-react";
 import { usePlayer } from "@/lib/player-store";
-import { isTauriEnvironment } from "@/lib/utakit-client";
+import { isMacPlatform, isTauriEnvironment } from "@/lib/utakit-client";
+
+const noopSubscribe = () => () => {};
 
 export function TopBar() {
   const {
@@ -32,6 +34,7 @@ export function TopBar() {
     restartBackend,
   } = usePlayer();
 
+  const isMac = useSyncExternalStore(noopSubscribe, isMacPlatform, () => true);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [volHovered, setVolHovered] = useState(false);
   const [volDragging, setVolDragging] = useState(false);
@@ -105,7 +108,7 @@ export function TopBar() {
   return (
     <header
       className={`app-drag-region relative z-30 flex h-16 shrink-0 items-start justify-between px-5 pt-3 transition-[padding] duration-300 ${
-        isFullscreen ? "pl-5" : "pl-[92px]"
+        !isMac || isFullscreen ? "pl-5" : "pl-[92px]"
       }`}
     >
       {/* Left pure-icon Liquid Glass capsule */}
@@ -114,7 +117,7 @@ export function TopBar() {
           <button
             type="button"
             onClick={() => openAddModal()}
-            title="Add YouTube or media link (⌘V)"
+            title={`Add YouTube or media link (${isMac ? "⌘V" : "Ctrl+V"})`}
             className="glass-button flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-white"
           >
             <Plus className="h-[16px] w-[16px] stroke-[2]" />

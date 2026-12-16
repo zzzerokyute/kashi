@@ -20,6 +20,16 @@ export function isTauriEnvironment(): boolean {
   );
 }
 
+export function isWindowsPlatform(): boolean {
+  if (typeof navigator === "undefined") return false;
+  return /win/i.test(navigator.platform || navigator.userAgent);
+}
+
+export function isMacPlatform(): boolean {
+  if (typeof navigator === "undefined") return true;
+  return /mac/i.test(navigator.platform || navigator.userAgent);
+}
+
 export async function resolveBackendInfo(): Promise<BackendInfo> {
   if (isTauriEnvironment()) {
     const { invoke } = await import("@tauri-apps/api/core");
@@ -101,7 +111,10 @@ export function getSong(baseUrl: string, songId: string): Promise<Song> {
 
 export function songFileUrl(baseUrl: string, songId: string, filename: string): string {
   if (isTauriEnvironment()) {
-    return `kashi-media://localhost/${encodeURIComponent(songId)}/${encodeURIComponent(filename)}`;
+    const schemeBase = isWindowsPlatform()
+      ? "http://kashi-media.localhost"
+      : "kashi-media://localhost";
+    return `${schemeBase}/${encodeURIComponent(songId)}/${encodeURIComponent(filename)}`;
   }
   if (!baseUrl) return "";
   return `${baseUrl}/songs/${encodeURIComponent(songId)}/files/${encodeURIComponent(filename)}`;
