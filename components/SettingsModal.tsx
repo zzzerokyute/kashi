@@ -175,6 +175,12 @@ export function SettingsModal() {
                       </div>
                     </>
                   )}
+
+                  {backend.error && (
+                    <pre className="mt-2 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-red-500/15 p-2.5 font-mono text-[10.5px] leading-relaxed text-red-200">
+                      {backend.error}
+                    </pre>
+                  )}
                 </div>
               </div>
 

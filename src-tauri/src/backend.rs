@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const UTAKIT_GIT_SPEC: &str = "utakit[server] @ git+https://github.com/zzzerokyute/utakit.git";
+const UTAKIT_PYTHON_VERSION: &str = "3.14";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -346,7 +347,7 @@ impl BackendManager {
     }
 
     fn probe_readiness(&self, port: u16) {
-        let deadline = Instant::now() + Duration::from_secs(90);
+        let deadline = Instant::now() + Duration::from_secs(300);
 
         while Instant::now() < deadline {
             {
@@ -370,7 +371,7 @@ impl BackendManager {
                         let tail = stderr_output
                             .lines()
                             .rev()
-                            .take(6)
+                            .take(12)
                             .collect::<Vec<_>>()
                             .into_iter()
                             .rev()
@@ -674,6 +675,8 @@ fn build_utakit_command(
     let uvx_bin = resolve_bundled_or_path("uvx", resource_dir, &path_env);
     let mut cmd = Command::new(&uvx_bin);
     cmd.args([
+        "--python",
+        UTAKIT_PYTHON_VERSION,
         "--from",
         UTAKIT_GIT_SPEC,
         "utakit",

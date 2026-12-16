@@ -171,10 +171,15 @@ export function TopBar() {
 
         {backend.status === "error" && (
           <div className="glass-pill flex h-8 items-center gap-1.5 rounded-full border-red-400/30 bg-red-500/15 px-3.5 text-[11px] font-medium text-red-100">
-            <AlertCircle className="h-3.5 w-3.5 text-red-300" />
-            <span className="max-w-[220px] truncate" title={backend.error ?? undefined}>
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-red-300" />
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className="max-w-[220px] truncate text-left transition-colors hover:text-white"
+              title={backend.error ?? "Open Settings for backend details"}
+            >
               {backend.error || "Backend offline"}
-            </span>
+            </button>
             <button
               type="button"
               onClick={() => void restartBackend()}
