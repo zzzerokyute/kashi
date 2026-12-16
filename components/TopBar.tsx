@@ -105,22 +105,20 @@ export function TopBar() {
   return (
     <header
       className={`app-drag-region relative z-30 flex h-16 shrink-0 items-start justify-between px-5 pt-3 transition-[padding] duration-300 ${
-        isFullscreen ? "pl-5" : "pl-[88px]"
+        isFullscreen ? "pl-5" : "pl-[92px]"
       }`}
     >
       {/* Left pure-icon Liquid Glass capsule */}
       <div className="app-no-drag flex items-center gap-2.5">
-        <div className="glass-pill flex h-10 items-center rounded-full p-1">
+        <div className="glass-pill flex h-9 items-center gap-0.5 rounded-full p-0.5">
           <button
             type="button"
             onClick={() => openAddModal()}
             title="Add YouTube or media link (⌘V)"
             className="glass-button flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-white"
           >
-            <Plus className="h-[17px] w-[17px] stroke-[2]" />
+            <Plus className="h-[16px] w-[16px] stroke-[2]" />
           </button>
-
-          <div className="mx-0.5 h-4 w-px bg-white/15" />
 
           <button
             type="button"
@@ -134,8 +132,6 @@ export function TopBar() {
               <Minimize2 className="h-[15px] w-[15px]" />
             )}
           </button>
-
-          <div className="mx-0.5 h-4 w-px bg-white/15" />
 
           <button
             type="button"
@@ -197,7 +193,7 @@ export function TopBar() {
 
       {/* Right pill: Apple Music Volume Slider with wide white capsule thumb */}
       <div
-        className="app-no-drag glass-pill flex h-10 items-center gap-3 rounded-full px-4"
+        className="app-no-drag glass-pill flex h-9 items-center gap-3 rounded-full px-3.5"
         onMouseEnter={() => setVolHovered(true)}
         onMouseLeave={() => setVolHovered(false)}
       >
@@ -224,8 +220,8 @@ export function TopBar() {
           <motion.div
             className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_8px_rgba(0,0,0,0.45)]"
             animate={{
-              width: volHovered || volDragging ? 26 : 22,
-              height: volHovered || volDragging ? 15 : 13,
+              width: volHovered || volDragging ? 24 : 21,
+              height: volHovered || volDragging ? 14 : 12,
             }}
             transition={{ type: "spring", stiffness: 500, damping: 32 }}
             style={{ left: `${effectiveVolume * 100}%` }}
