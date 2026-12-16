@@ -1,7 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
-import { ClipboardPaste, Loader2, Music2, Plus } from "lucide-react";
+import { ClipboardPaste, Loader2, Plus } from "lucide-react";
 import { extractUrlsFromText } from "@/lib/format";
 import { usePlayer } from "@/lib/player-store";
 
@@ -21,34 +21,30 @@ export function EmptyState() {
   };
 
   return (
-    <div className="flex h-full w-full items-center justify-center px-6">
+    <div className="flex h-full w-full items-center justify-center px-8 pb-12">
       <motion.div
-        initial={{ opacity: 0, y: 12, scale: 0.97 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ type: "spring", stiffness: 300, damping: 28 }}
-        className="glass-panel max-w-md rounded-3xl p-8 text-center"
+        initial={{ opacity: 0, y: 10 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ type: "spring", stiffness: 280, damping: 28 }}
+        className="max-w-md text-center"
       >
-        <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
-          {hasActiveJob ? (
-            <Loader2 className="h-6 w-6 animate-spin text-white/90" />
-          ) : (
-            <Music2 className="h-6 w-6 text-white/90" />
-          )}
-        </div>
+        {hasActiveJob && (
+          <Loader2 className="mx-auto mb-5 h-7 w-7 animate-spin text-white/80" />
+        )}
 
-        <h2 className="mt-5 text-xl font-semibold tracking-tight text-white">
-          {hasActiveJob ? "Preparing your first song…" : "Paste a YouTube link to begin"}
+        <h2 className="text-[28px] font-bold tracking-tight text-white">
+          {hasActiveJob ? "Preparing your song…" : "Paste a link to listen"}
         </h2>
-        <p className="mt-2 text-xs leading-relaxed text-white/60">
-          Kashi separates vocals & instrumental stems locally, syncs lyrics line-by-line, and builds romaji, IPA, and translations.
+        <p className="mt-2.5 text-[14px] leading-relaxed text-white/55">
+          Separates vocals & instrumental locally, syncs lyrics line-by-line, and builds romaji and translations.
         </p>
 
-        <div className="mt-6 flex items-center justify-center gap-2.5">
+        <div className="mt-7 flex items-center justify-center gap-3">
           <motion.button
             type="button"
-            whileTap={{ scale: 0.95 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => void handlePasteClipboard()}
-            className="flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-semibold text-[#181615] shadow-md transition-opacity hover:opacity-95"
+            className="flex h-10 items-center gap-2 rounded-full bg-white px-5 text-xs font-semibold text-[#181615] shadow-lg transition-opacity hover:opacity-95"
           >
             <ClipboardPaste className="h-3.5 w-3.5" />
             <span>Paste Link</span>
@@ -56,17 +52,17 @@ export function EmptyState() {
 
           <motion.button
             type="button"
-            whileTap={{ scale: 0.95 }}
+            whileTap={{ scale: 0.96 }}
             onClick={() => openAddModal()}
-            className="glass-pill glass-button flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-medium text-white"
+            className="glass-pill glass-button flex h-10 items-center gap-1.5 rounded-full px-5 text-xs font-medium text-white"
           >
             <Plus className="h-3.5 w-3.5" />
             <span>Enter URL</span>
           </motion.button>
         </div>
 
-        <p className="mt-4 text-[11px] text-white/40">
-          Tip: Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/75">⌘V</kbd> anywhere to quick-add a link
+        <p className="mt-5 text-[11.5px] text-white/40">
+          Press <kbd className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] text-white/75">⌘V</kbd> anywhere to quick-add
           {backend.status === "starting" ? " · Starting local utakit server…" : ""}
         </p>
       </motion.div>

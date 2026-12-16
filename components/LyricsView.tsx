@@ -98,7 +98,7 @@ export function LyricsView() {
     const target = lineRefs.current[activeIdx];
     if (!container || !target) return;
 
-    const targetTop = target.offsetTop - container.clientHeight * 0.3;
+    const targetTop = target.offsetTop - container.clientHeight * 0.28;
     programmaticScrollRef.current = true;
     container.scrollTo({
       top: Math.max(0, targetTop),
@@ -154,7 +154,7 @@ export function LyricsView() {
             "linear-gradient(to bottom, transparent 0%, black 14%, black 84%, transparent 100%)",
         }}
       >
-        <div className="mx-auto flex max-w-[600px] flex-col gap-7">
+        <div className="mx-auto flex max-w-[640px] flex-col gap-9">
           <AnimatePresence>
             {inInstrumentalBreak && activeIdx === -1 && isPlaying && (
               <InstrumentalDots key="intro-dots" />
@@ -170,10 +170,10 @@ export function LyricsView() {
               userScrolling || isActive
                 ? 0
                 : distance === 1
-                  ? 1.15
+                  ? 1.4
                   : distance === 2
-                    ? 2.5
-                    : 4.2;
+                    ? 3.0
+                    : 5.0;
 
             const opacity = userScrolling
               ? isActive
@@ -235,7 +235,7 @@ export function LyricsView() {
                 >
                   {/* Primary Lyric Line */}
                   <div
-                    className={`text-[26px] font-bold leading-[1.24] tracking-[-0.015em] md:text-[31px] ${
+                    className={`text-[30px] font-bold leading-[1.2] tracking-[-0.02em] md:text-[36px] ${
                       isActive ? "text-white" : "text-white/95"
                     }`}
                   >
@@ -250,7 +250,7 @@ export function LyricsView() {
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
                         transition={{ duration: 0.22 }}
-                        className={`mt-1.5 overflow-hidden text-[14px] font-semibold leading-snug md:text-[15px] ${
+                        className={`mt-1.5 overflow-hidden text-[15px] font-semibold leading-snug md:text-[16px] ${
                           isActive ? "text-white/85" : "text-white/70"
                         }`}
                       >

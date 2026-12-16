@@ -76,7 +76,7 @@ export function BottomControls() {
   return (
     <div
       ref={containerRef}
-      className="pointer-events-auto fixed bottom-5 right-6 z-30 flex items-center gap-2.5"
+      className="pointer-events-auto fixed bottom-6 right-6 z-30 flex items-center gap-2.5"
     >
       {/* Apple Music Sing (Vocal Stem Slider) */}
       <div className="relative">
@@ -119,11 +119,11 @@ export function BottomControls() {
               ? "Apple Music Sing — adjust vocal stem"
               : "Vocal stem mixer available once stems are loaded"
           }
-          className={`glass-pill glass-button flex h-9 w-9 items-center justify-center rounded-full transition-all disabled:opacity-35 ${
+          className={`glass-pill glass-button flex h-10 w-10 items-center justify-center rounded-full transition-all disabled:opacity-35 ${
             singActive ? "ring-1 ring-white/60 bg-white/25 text-white" : "text-white/85"
           }`}
         >
-          <Mic className="h-4 w-4" />
+          <Mic className="h-[17px] w-[17px]" />
         </motion.button>
       </div>
 
@@ -234,52 +234,52 @@ export function BottomControls() {
             setSingOpen(false);
           }}
           title="Lyrics display, romaji, translation & IPA"
-          className={`glass-pill glass-button flex h-9 w-9 items-center justify-center rounded-full transition-colors ${
+          className={`glass-pill glass-button flex h-10 w-10 items-center justify-center rounded-full transition-colors ${
             displayOpen || lyricsPrefs.showTranslation || lyricsPrefs.showIpa
-              ? "bg-white/20 text-white"
+              ? "bg-white/25 text-white"
               : "text-white/85"
           }`}
         >
-          <Languages className="h-4 w-4" />
+          <Languages className="h-[17px] w-[17px]" />
         </motion.button>
       </div>
 
       {/* Segmented Lyrics / Queue & Library Pill */}
-      <div className="glass-pill relative flex h-9 items-center rounded-full p-1">
+      <div className="glass-pill relative flex h-10 items-center rounded-full p-1">
         <button
           type="button"
           onClick={() => setRightView("lyrics")}
           title="Lyrics view"
-          className={`relative z-10 flex h-7 w-9 items-center justify-center rounded-full transition-colors ${
-            rightView === "lyrics" ? "text-white" : "text-white/60 hover:text-white/90"
+          className={`relative z-10 flex h-8 w-10 items-center justify-center rounded-full transition-colors ${
+            rightView === "lyrics" ? "text-[#1c1a19]" : "text-white/75 hover:text-white"
           }`}
         >
           {rightView === "lyrics" && (
             <motion.span
               layoutId="right-view-pill"
               transition={{ type: "spring", stiffness: 440, damping: 32 }}
-              className="absolute inset-0 -z-10 rounded-full bg-white/22 shadow-sm"
+              className="absolute inset-0 -z-10 rounded-full bg-white/90 shadow-sm"
             />
           )}
-          <MessageSquareQuote className="h-4 w-4" />
+          <MessageSquareQuote className="h-[17px] w-[17px]" />
         </button>
 
         <button
           type="button"
           onClick={() => setRightView("library")}
           title="Library & Queue"
-          className={`relative z-10 flex h-7 w-9 items-center justify-center rounded-full transition-colors ${
-            rightView === "library" ? "text-white" : "text-white/60 hover:text-white/90"
+          className={`relative z-10 flex h-8 w-10 items-center justify-center rounded-full transition-colors ${
+            rightView === "library" ? "text-[#1c1a19]" : "text-white/75 hover:text-white"
           }`}
         >
           {rightView === "library" && (
             <motion.span
               layoutId="right-view-pill"
               transition={{ type: "spring", stiffness: 440, damping: 32 }}
-              className="absolute inset-0 -z-10 rounded-full bg-white/22 shadow-sm"
+              className="absolute inset-0 -z-10 rounded-full bg-white/90 shadow-sm"
             />
           )}
-          <ListMusic className="h-4 w-4" />
+          <ListMusic className="h-[17px] w-[17px]" />
           {activeJobsCount > 0 && (
             <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]" />
           )}

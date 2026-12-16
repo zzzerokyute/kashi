@@ -6,10 +6,10 @@ export interface AmbientPalette {
 }
 
 export const DEFAULT_PALETTE: AmbientPalette = {
-  primary: "rgb(92, 74, 68)",
-  secondary: "rgb(66, 56, 54)",
-  tertiary: "rgb(112, 86, 72)",
-  base: "rgb(36, 32, 31)",
+  primary: "rgb(104, 86, 78)",
+  secondary: "rgb(78, 72, 74)",
+  tertiary: "rgb(120, 96, 84)",
+  base: "rgb(48, 44, 43)",
 };
 
 const paletteCache = new Map<string, AmbientPalette>();
@@ -142,10 +142,10 @@ export async function extractPaletteFromImage(
     const c3 = pickDistinct(sorted, [c1, c2]);
 
     const palette: AmbientPalette = {
-      primary: toneForAmbient(c1.r, c1.g, c1.b, 0.42, 0.16),
-      secondary: toneForAmbient(c2.r, c2.g, c2.b, 0.36, 0.14),
-      tertiary: toneForAmbient(c3.r, c3.g, c3.b, 0.38, 0.14),
-      base: toneForAmbient(c1.r * 0.65, c1.g * 0.65, c1.b * 0.65, 0.2, 0.09),
+      primary: toneForAmbient(c1.r, c1.g, c1.b, 0.46, 0.2),
+      secondary: toneForAmbient(c2.r, c2.g, c2.b, 0.4, 0.17),
+      tertiary: toneForAmbient(c3.r, c3.g, c3.b, 0.42, 0.18),
+      base: toneForAmbient(c1.r * 0.72, c1.g * 0.72, c1.b * 0.72, 0.24, 0.12),
     };
 
     if (cacheKey) {

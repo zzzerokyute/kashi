@@ -20,6 +20,7 @@ function KashiShell() {
     rightView,
     compactMode,
     addModalOpen,
+    settingsOpen,
     togglePlay,
     seek,
     getTimeSnapshot,
@@ -43,7 +44,7 @@ function KashiShell() {
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (addModalOpen || isEditableTarget(e.target)) return;
+      if (addModalOpen || settingsOpen || isEditableTarget(e.target)) return;
 
       if (e.code === "Space") {
         e.preventDefault();
@@ -81,6 +82,7 @@ function KashiShell() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [
     addModalOpen,
+    settingsOpen,
     togglePlay,
     seek,
     getTimeSnapshot,
@@ -101,17 +103,17 @@ function KashiShell() {
         {showEmptyState ? (
           <EmptyState />
         ) : (
-          <div className="mx-auto flex h-full w-full max-w-[1320px] items-stretch">
-            {/* Left Now Playing Column (collapses smoothly in focus mode) */}
+          <div className="mx-auto flex h-full w-full max-w-[1440px] items-stretch">
+            {/* Left Now Playing Column (46% proportion, collapses smoothly in focus mode) */}
             <AnimatePresence initial={false}>
               {!compactMode && (
                 <motion.div
                   key="now-playing-col"
                   initial={{ opacity: 0, width: 0, x: -20 }}
-                  animate={{ opacity: 1, width: "auto", x: 0 }}
+                  animate={{ opacity: 1, width: "46%", x: 0 }}
                   exit={{ opacity: 0, width: 0, x: -20 }}
                   transition={{ type: "spring", stiffness: 280, damping: 28 }}
-                  className="flex shrink-0 overflow-hidden"
+                  className="flex min-w-[350px] max-w-[540px] shrink-0 overflow-hidden pl-[5%] pr-[2%]"
                 >
                   <NowPlayingPanel />
                 </motion.div>
@@ -119,7 +121,7 @@ function KashiShell() {
             </AnimatePresence>
 
             {/* Right Column: Animated Lyrics or Library/Queue */}
-            <div className="relative min-w-0 flex-1 overflow-hidden">
+            <div className="relative min-w-0 flex-1 overflow-hidden pr-[4%]">
               <AnimatePresence mode="wait" initial={false}>
                 {rightView === "lyrics" ? (
                   <motion.div

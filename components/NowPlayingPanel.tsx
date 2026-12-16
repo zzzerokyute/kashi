@@ -171,65 +171,68 @@ export function NowPlayingPanel() {
   const isFav = activeSongId ? favorites.has(activeSongId) : false;
 
   const subtitleParts = [activeSong?.artist, activeSong?.album].filter(Boolean);
-  const subtitle = subtitleParts.join(" — ") || (activeSong ? "Unknown Artist" : "Paste a link to start");
+  const subtitle =
+    subtitleParts.join(" — ") || (activeSong ? "Unknown Artist" : "Paste a link to start");
 
   return (
-    <section className="flex h-full w-full max-w-[390px] shrink-0 flex-col items-center justify-center px-6 pb-8 pt-2">
-      <div className="w-full max-w-[330px]">
-        {/* Square Rounded Album Art with Apple Music Play/Pause Spring */}
-        <motion.div
-          animate={{
-            scale: isPlaying ? 1 : 0.93,
-            boxShadow: isPlaying
-              ? "0 28px 60px rgba(0, 0, 0, 0.52)"
-              : "0 14px 32px rgba(0, 0, 0, 0.34)",
-          }}
-          transition={{ type: "spring", stiffness: 280, damping: 26, mass: 0.9 }}
-          className="relative aspect-square w-full overflow-hidden rounded-2xl bg-white/[0.06] ring-1 ring-white/15"
-        >
-          {thumbUrl ? (
-            <img
-              key={activeSong?.id}
-              src={thumbUrl}
-              alt={activeSong?.title || "Album cover"}
-              crossOrigin="anonymous"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-gradient-to-br from-white/10 to-white/[0.02] text-white/35">
-              <Music className="h-14 w-14 stroke-[1.4]" />
-            </div>
-          )}
+    <section className="flex h-full w-full flex-col items-center justify-center pb-8">
+      <div className="w-full max-w-[390px]">
+        {/* Outer square frame matches control width; inner art springs to 0.78 when paused */}
+        <div className="flex aspect-square w-full items-center justify-center">
+          <motion.div
+            animate={{
+              scale: isPlaying ? 1 : 0.78,
+              boxShadow: isPlaying
+                ? "0 30px 64px rgba(0, 0, 0, 0.5)"
+                : "0 18px 40px rgba(0, 0, 0, 0.36)",
+            }}
+            transition={{ type: "spring", stiffness: 260, damping: 25, mass: 0.9 }}
+            className="relative h-full w-full overflow-hidden rounded-[18px] bg-white/[0.06] ring-1 ring-white/15"
+          >
+            {thumbUrl ? (
+              <img
+                key={activeSong?.id}
+                src={thumbUrl}
+                alt={activeSong?.title || "Album cover"}
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-br from-white/[0.09] to-white/[0.02] text-white/30">
+                <Music className="h-16 w-16 stroke-[1.3]" />
+              </div>
+            )}
 
-          {isLoadingAudio && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[2px]">
-              <Loader2 className="h-7 w-7 animate-spin text-white/90" />
-            </div>
-          )}
-        </motion.div>
+            {isLoadingAudio && (
+              <div className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[2px]">
+                <Loader2 className="h-7 w-7 animate-spin text-white/90" />
+              </div>
+            )}
+          </motion.div>
+        </div>
 
         {/* Track Title, Artist & Action Icons */}
-        <div className="mt-6 flex items-start justify-between gap-3">
+        <div className="mt-7 flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[18px] font-semibold leading-tight tracking-tight text-white">
+            <h1 className="truncate text-[18px] font-semibold leading-tight tracking-[-0.015em] text-white">
               {activeSong?.title || "No Track Selected"}
             </h1>
-            <p className="mt-0.5 truncate text-[14px] font-normal text-white/65">
+            <p className="mt-0.5 truncate text-[15px] font-normal text-white/60">
               {subtitle}
             </p>
           </div>
 
-          <div className="relative flex shrink-0 items-center gap-1.5 pt-0.5" ref={menuRef}>
+          <div className="relative flex shrink-0 items-center gap-2" ref={menuRef}>
             <motion.button
               type="button"
               whileTap={{ scale: 0.82 }}
               disabled={!activeSongId}
               onClick={() => activeSongId && toggleFavorite(activeSongId)}
               title={isFav ? "Remove from Favorites" : "Favorite"}
-              className="glass-button flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.12] text-white/85 disabled:opacity-35"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.14] text-white/85 transition-colors hover:bg-white/[0.22] disabled:opacity-35"
             >
               <Star
-                className={`h-3.5 w-3.5 transition-colors ${
+                className={`h-4 w-4 transition-colors ${
                   isFav ? "fill-white text-white" : "text-white/85"
                 }`}
               />
@@ -241,7 +244,7 @@ export function NowPlayingPanel() {
               disabled={!activeSong}
               onClick={() => setMenuOpen((o) => !o)}
               title="Song actions"
-              className="glass-button flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.12] text-white/85 disabled:opacity-35"
+              className="flex h-8 w-8 items-center justify-center rounded-full bg-white/[0.14] text-white/85 transition-colors hover:bg-white/[0.22] disabled:opacity-35"
             >
               <MoreHorizontal className="h-4 w-4" />
             </motion.button>
@@ -253,7 +256,7 @@ export function NowPlayingPanel() {
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.94, y: 4 }}
                   transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                  className="glass-panel absolute right-0 top-9 z-40 w-52 origin-top-right rounded-2xl p-1.5 text-xs text-white/90"
+                  className="glass-panel absolute right-0 top-10 z-40 w-52 origin-top-right rounded-2xl p-1.5 text-xs text-white/90"
                 >
                   <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-white/45">
                     Export Subtitles
@@ -309,7 +312,7 @@ export function NowPlayingPanel() {
         </div>
 
         {/* Scrubbable Progress Bar */}
-        <div className="mt-4">
+        <div className="mt-5">
           <div
             ref={scrubTrackRef}
             onPointerDown={handleScrubDown}
@@ -321,24 +324,24 @@ export function NowPlayingPanel() {
             className="relative flex h-5 cursor-pointer items-center"
           >
             <div
-              className={`w-full overflow-hidden rounded-full bg-white/25 transition-all duration-150 ${
-                scrubHovered || isScrubbing ? "h-[6px]" : "h-[4px]"
+              className={`w-full overflow-hidden rounded-full bg-white/22 transition-all duration-150 ${
+                scrubHovered || isScrubbing ? "h-[8px]" : "h-[6px]"
               }`}
             >
-              <div ref={fillRef} className="h-full rounded-full bg-white/90" style={{ width: "0%" }} />
+              <div ref={fillRef} className="h-full rounded-full bg-white/85" style={{ width: "0%" }} />
             </div>
             <div
               ref={thumbRef}
               className={`pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_6px_rgba(0,0,0,0.45)] transition-transform duration-150 ${
-                scrubHovered || isScrubbing ? "h-3 w-3 scale-100" : "h-2.5 w-2.5 scale-0"
+                scrubHovered || isScrubbing ? "h-3.5 w-3.5 scale-100" : "h-3 w-3 scale-0"
               }`}
               style={{ left: "0%" }}
             />
           </div>
 
-          <div className="mt-0.5 flex items-center justify-between text-[11px] font-medium text-white/50 tabular-nums">
+          <div className="mt-1.5 flex items-center justify-between text-[11.5px] font-medium text-white/50 tabular-nums">
             <span ref={elapsedRef}>0:00</span>
-            <span className="text-[10px] tracking-wide text-white/45">
+            <span className="text-[11px] tracking-wide text-white/45">
               {audioError ? (
                 <span className="text-red-300">{audioError}</span>
               ) : activeSong ? (
@@ -355,7 +358,7 @@ export function NowPlayingPanel() {
         </div>
 
         {/* Transport Controls */}
-        <div className="mt-5 flex items-center justify-between px-1">
+        <div className="mt-6 flex items-center justify-between px-2">
           <motion.button
             type="button"
             whileTap={{ scale: 0.85 }}
@@ -365,7 +368,7 @@ export function NowPlayingPanel() {
               shuffle ? "text-white" : "text-white/55 hover:text-white/85"
             }`}
           >
-            <Shuffle className="h-4 w-4" />
+            <Shuffle className="h-[18px] w-[18px]" />
             {shuffle && (
               <span className="absolute bottom-1 h-1 w-1 rounded-full bg-white" />
             )}
@@ -377,9 +380,9 @@ export function NowPlayingPanel() {
             disabled={!activeSong}
             onClick={prevTrack}
             title="Previous"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 disabled:opacity-35"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-white/95 transition-colors hover:bg-white/10 disabled:opacity-35"
           >
-            <SkipBack className="h-6 w-6 fill-current" />
+            <SkipBack className="h-7 w-7 fill-current" />
           </motion.button>
 
           <motion.button
@@ -391,9 +394,9 @@ export function NowPlayingPanel() {
             className="flex h-14 w-14 items-center justify-center rounded-full text-white transition-colors hover:bg-white/10 disabled:opacity-35"
           >
             {isPlaying ? (
-              <Pause className="h-8 w-8 fill-current" />
+              <Pause className="h-9 w-9 fill-current" />
             ) : (
-              <Play className="ml-0.5 h-8 w-8 fill-current" />
+              <Play className="ml-0.5 h-9 w-9 fill-current" />
             )}
           </motion.button>
 
@@ -403,9 +406,9 @@ export function NowPlayingPanel() {
             disabled={!activeSong}
             onClick={nextTrack}
             title="Next"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-white/90 transition-colors hover:bg-white/10 disabled:opacity-35"
+            className="flex h-12 w-12 items-center justify-center rounded-full text-white/95 transition-colors hover:bg-white/10 disabled:opacity-35"
           >
-            <SkipForward className="h-6 w-6 fill-current" />
+            <SkipForward className="h-7 w-7 fill-current" />
           </motion.button>
 
           <motion.button
@@ -418,9 +421,9 @@ export function NowPlayingPanel() {
             }`}
           >
             {repeat === "one" ? (
-              <Repeat1 className="h-4 w-4" />
+              <Repeat1 className="h-[18px] w-[18px]" />
             ) : (
-              <Repeat className="h-4 w-4" />
+              <Repeat className="h-[18px] w-[18px]" />
             )}
             {repeat !== "off" && (
               <span className="absolute bottom-1 h-1 w-1 rounded-full bg-white" />

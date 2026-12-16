@@ -75,10 +75,12 @@ interface PlayerContextValue {
   compactMode: boolean;
   addModalOpen: boolean;
   addModalInitialUrls: string;
+  settingsOpen: boolean;
   setRightView: (view: RightPanelView) => void;
   setCompactMode: (compact: boolean) => void;
   openAddModal: (initialUrls?: string) => void;
   closeAddModal: () => void;
+  setSettingsOpen: (open: boolean) => void;
   playSongById: (songId: string, autoplay?: boolean) => Promise<void>;
   togglePlay: () => Promise<void>;
   seek: (time: number) => void;
@@ -164,6 +166,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [compactMode, setCompactMode] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [addModalInitialUrls, setAddModalInitialUrls] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const songCacheRef = useRef(new Map<string, Song>());
   const sseUnsubscribersRef = useRef(new Map<string, () => void>());
@@ -570,10 +573,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       compactMode,
       addModalOpen,
       addModalInitialUrls,
+      settingsOpen,
       setRightView,
       setCompactMode,
       openAddModal,
       closeAddModal,
+      setSettingsOpen,
       playSongById,
       togglePlay,
       seek,
@@ -618,6 +623,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       compactMode,
       addModalOpen,
       addModalInitialUrls,
+      settingsOpen,
       openAddModal,
       closeAddModal,
       playSongById,

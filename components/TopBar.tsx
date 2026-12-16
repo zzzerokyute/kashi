@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
   AlertCircle,
@@ -9,11 +9,13 @@ import {
   Minimize2,
   Plus,
   RotateCcw,
+  Settings,
   Volume1,
   Volume2,
   VolumeX,
 } from "lucide-react";
 import { usePlayer } from "@/lib/player-store";
+import { isTauriEnvironment } from "@/lib/utakit-client";
 
 export function TopBar() {
   const {
@@ -26,12 +28,41 @@ export function TopBar() {
     compactMode,
     setCompactMode,
     openAddModal,
+    setSettingsOpen,
     restartBackend,
   } = usePlayer();
 
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [volHovered, setVolHovered] = useState(false);
   const [volDragging, setVolDragging] = useState(false);
   const trackRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isTauriEnvironment()) return;
+    let active = true;
+    let unlisten: (() => void) | undefined;
+
+    const syncFullscreen = async () => {
+      try {
+        const { getCurrentWindow } = await import("@tauri-apps/api/window");
+        const win = getCurrentWindow();
+        const fs = await win.isFullscreen();
+        if (active) setIsFullscreen(fs);
+        unlisten = await win.onResized(async () => {
+          const nextFs = await win.isFullscreen();
+          if (active) setIsFullscreen(nextFs);
+        });
+      } catch {
+        // ignore if window API unavailable
+      }
+    };
+
+    void syncFullscreen();
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
 
   const effectiveVolume = muted ? 0 : volume;
 
@@ -72,42 +103,56 @@ export function TopBar() {
     (!health.environment.ffmpeg_available || !health.environment.crispasr_available);
 
   return (
-    <header className="app-drag-region relative z-30 flex h-12 shrink-0 items-center justify-between px-4 pl-[84px]">
-      {/* Left pill: Add URL & Focus/Compact toggle */}
-      <div className="app-no-drag flex items-center gap-2">
-        <div className="glass-pill flex h-8 items-center rounded-full p-0.5">
+    <header
+      className={`app-drag-region relative z-30 flex h-16 shrink-0 items-center justify-between px-5 pt-2 transition-[padding] duration-300 ${
+        isFullscreen ? "pl-5" : "pl-[88px]"
+      }`}
+    >
+      {/* Left pure-icon Liquid Glass capsule */}
+      <div className="app-no-drag flex items-center gap-2.5">
+        <div className="glass-pill flex h-10 items-center rounded-full p-1">
           <button
             type="button"
             onClick={() => openAddModal()}
             title="Add YouTube or media link (⌘V)"
-            className="glass-button flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-white/90 hover:text-white"
+            className="glass-button flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-white"
           >
-            <Plus className="h-3.5 w-3.5" />
-            <span>Add</span>
+            <Plus className="h-[17px] w-[17px] stroke-[2]" />
           </button>
 
-          <div className="mx-0.5 h-3.5 w-px bg-white/15" />
+          <div className="mx-0.5 h-4 w-px bg-white/15" />
 
           <button
             type="button"
             onClick={() => setCompactMode(!compactMode)}
             title={compactMode ? "Show player & lyrics" : "Focus lyrics"}
-            className="glass-button flex h-7 w-7 items-center justify-center rounded-full text-white/80 hover:text-white"
+            className="glass-button flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-white"
           >
             {compactMode ? (
-              <Maximize2 className="h-3.5 w-3.5" />
+              <Maximize2 className="h-[15px] w-[15px]" />
             ) : (
-              <Minimize2 className="h-3.5 w-3.5" />
+              <Minimize2 className="h-[15px] w-[15px]" />
             )}
+          </button>
+
+          <div className="mx-0.5 h-4 w-px bg-white/15" />
+
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title="Settings & Diagnostics"
+            className="glass-button flex h-8 w-8 items-center justify-center rounded-full text-white/85 hover:text-white"
+          >
+            <Settings className="h-[15px] w-[15px]" />
           </button>
         </div>
 
-        {/* Backend status pill when starting, errored, or missing tools */}
+        {/* Subtle backend status pill only when starting, errored, or missing tools */}
         {backend.status === "starting" && (
           <motion.div
             initial={{ opacity: 0, scale: 0.94 }}
             animate={{ opacity: 1, scale: 1 }}
-            className="glass-pill flex h-7 items-center gap-1.5 rounded-full px-3 text-[11px] font-medium text-white/80"
+            className="glass-pill flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11px] font-medium text-white/80"
           >
             <Loader2 className="h-3 w-3 animate-spin text-white/75" />
             <span>Starting utakit…</span>
@@ -115,7 +160,7 @@ export function TopBar() {
         )}
 
         {backend.status === "error" && (
-          <div className="glass-pill flex h-7 items-center gap-1.5 rounded-full border-red-400/30 bg-red-500/15 px-3 text-[11px] font-medium text-red-100">
+          <div className="glass-pill flex h-8 items-center gap-1.5 rounded-full border-red-400/30 bg-red-500/15 px-3.5 text-[11px] font-medium text-red-100">
             <AlertCircle className="h-3.5 w-3.5 text-red-300" />
             <span className="max-w-[220px] truncate" title={backend.error ?? undefined}>
               {backend.error || "Backend offline"}
@@ -123,7 +168,7 @@ export function TopBar() {
             <button
               type="button"
               onClick={() => void restartBackend()}
-              className="ml-1 rounded-full p-0.5 text-white/80 hover:bg-white/15 hover:text-white"
+              className="ml-1 rounded-full p-1 text-white/80 hover:bg-white/15 hover:text-white"
               title="Restart utakit server"
             >
               <RotateCcw className="h-3 w-3" />
@@ -132,9 +177,10 @@ export function TopBar() {
         )}
 
         {backend.status === "ready" && missingDeps && (
-          <div
-            className="glass-pill flex h-7 items-center gap-1.5 rounded-full border-amber-300/30 bg-amber-500/15 px-3 text-[11px] font-medium text-amber-100"
-            title={`ffmpeg: ${health.environment.ffmpeg_available ? "ok" : "missing"}, crispasr: ${health.environment.crispasr_available ? "ok" : "missing"}`}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="glass-pill flex h-8 items-center gap-1.5 rounded-full border-amber-300/30 bg-amber-500/15 px-3.5 text-[11px] font-medium text-amber-100"
           >
             <AlertCircle className="h-3 w-3 text-amber-300" />
             <span>
@@ -145,13 +191,13 @@ export function TopBar() {
                   ? "ffmpeg"
                   : "crispasr"}
             </span>
-          </div>
+          </button>
         )}
       </div>
 
-      {/* Right pill: Apple Music Volume Slider */}
+      {/* Right pill: Apple Music Volume Slider with wide white capsule thumb */}
       <div
-        className="app-no-drag glass-pill flex h-8 items-center gap-2.5 rounded-full px-3"
+        className="app-no-drag glass-pill flex h-10 items-center gap-3 rounded-full px-4"
         onMouseEnter={() => setVolHovered(true)}
         onMouseLeave={() => setVolHovered(false)}
       >
@@ -167,19 +213,19 @@ export function TopBar() {
           aria-valuemax={100}
           aria-valuenow={Math.round(effectiveVolume * 100)}
           tabIndex={0}
-          className="relative flex h-5 w-24 cursor-pointer items-center"
+          className="relative flex h-6 w-32 cursor-pointer items-center"
         >
-          <div className="h-1 w-full overflow-hidden rounded-full bg-white/25">
+          <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/25">
             <div
-              className="h-full rounded-full bg-white/90 transition-[width] duration-75"
+              className="h-full rounded-full bg-white/75 transition-[width] duration-75"
               style={{ width: `${effectiveVolume * 100}%` }}
             />
           </div>
           <motion.div
-            className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_6px_rgba(0,0,0,0.45)]"
+            className="pointer-events-none absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_8px_rgba(0,0,0,0.45)]"
             animate={{
-              width: volHovered || volDragging ? 13 : 10,
-              height: volHovered || volDragging ? 13 : 10,
+              width: volHovered || volDragging ? 26 : 22,
+              height: volHovered || volDragging ? 15 : 13,
             }}
             transition={{ type: "spring", stiffness: 500, damping: 32 }}
             style={{ left: `${effectiveVolume * 100}%` }}
@@ -190,9 +236,9 @@ export function TopBar() {
           type="button"
           onClick={toggleMute}
           title={muted ? "Unmute (M)" : "Mute (M)"}
-          className="flex h-5 w-5 items-center justify-center text-white/85 transition-colors hover:text-white"
+          className="flex h-6 w-6 items-center justify-center text-white/90 transition-colors hover:text-white"
         >
-          <VolumeIcon className="h-3.5 w-3.5" />
+          <VolumeIcon className="h-4 w-4" />
         </button>
       </div>
     </header>
