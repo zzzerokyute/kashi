@@ -21,10 +21,10 @@ export class StemAudioEngine {
   private instrumentalGain: GainNode | null = null;
   private vocalGain: GainNode | null = null;
 
-  private primaryEl: HTMLAudioElement | null = null;
-  private vocalEl: HTMLAudioElement | null = null;
-  private primarySource: MediaElementAudioSourceNode | null = null;
-  private vocalSource: MediaElementAudioSourceNode | null = null;
+  private instrumentalBuffer: AudioBuffer | null = null;
+  private vocalBuffer: AudioBuffer | null = null;
+  private instrumentalSource: AudioBufferSourceNode | null = null;
+  private vocalSource: AudioBufferSourceNode | null = null;
 
   private hasStems = false;
   private isPlaying = false;
@@ -35,8 +35,15 @@ export class StemAudioEngine {
   private muted = false;
   private vocalLevel = 1.0;
 
+  private duration = 0;
+  private pausedOffset = 0;
+  private startedAtCtxTime = 0;
+  private offsetAtStart = 0;
+
   private rafId: number | null = null;
   private loadSeq = 0;
+  private playbackGen = 0;
+  private loadAbort: AbortController | null = null;
 
   private timeListeners = new Set<TimeListener>();
   private stateListeners = new Set<StateListener>();
@@ -132,185 +139,205 @@ export class StemAudioEngine {
     }
   }
 
-  private emitTime(force = false): void {
-    if (!this.primaryEl) return;
-    const currentTime = this.primaryEl.currentTime || 0;
-    const duration = Number.isFinite(this.primaryEl.duration)
-      ? this.primaryEl.duration
-      : this.snapshot.duration;
+  private getCurrentTime(): number {
+    if (!this.isPlaying || !this.ctx) {
+      return this.pausedOffset;
+    }
+    const elapsed = Math.max(0, this.ctx.currentTime - this.startedAtCtxTime);
+    return Math.max(0, Math.min(this.duration, this.offsetAtStart + elapsed));
+  }
 
+  private emitTime(force = false): void {
+    const currentTime = this.getCurrentTime();
     if (
       force ||
       Math.abs(currentTime - this.snapshot.currentTime) > 0.008 ||
-      Math.abs(duration - this.snapshot.duration) > 0.05
+      Math.abs(this.duration - this.snapshot.duration) > 0.05
     ) {
-      this.snapshot = { currentTime, duration };
+      this.snapshot = { currentTime, duration: this.duration };
       for (const listener of this.timeListeners) {
         listener(this.snapshot);
       }
     }
   }
 
-  private teardownElements(): void {
+  private stopSources(): void {
+    this.playbackGen += 1;
     this.stopTicker();
-    if (this.primaryEl) {
-      this.primaryEl.pause();
-      this.primaryEl.src = "";
-      this.primaryEl.load();
+
+    if (this.instrumentalSource) {
+      this.instrumentalSource.onended = null;
+      try {
+        this.instrumentalSource.stop();
+      } catch {
+        // already stopped
+      }
+      this.instrumentalSource.disconnect();
+      this.instrumentalSource = null;
     }
-    if (this.vocalEl) {
-      this.vocalEl.pause();
-      this.vocalEl.src = "";
-      this.vocalEl.load();
+
+    if (this.vocalSource) {
+      this.vocalSource.onended = null;
+      try {
+        this.vocalSource.stop();
+      } catch {
+        // already stopped
+      }
+      this.vocalSource.disconnect();
+      this.vocalSource = null;
     }
-    this.primarySource?.disconnect();
-    this.vocalSource?.disconnect();
-    this.primarySource = null;
-    this.vocalSource = null;
-    this.primaryEl = null;
-    this.vocalEl = null;
-    this.isPlaying = false;
+  }
+
+  private async fetchAndDecode(
+    url: string,
+    ctx: AudioContext,
+    signal: AbortSignal,
+  ): Promise<AudioBuffer> {
+    const res = await fetch(url, { signal });
+    if (!res.ok) {
+      throw new Error(`Failed to fetch audio (${res.status})`);
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    if (signal.aborted) {
+      throw new DOMException("Aborted", "AbortError");
+    }
+    return ctx.decodeAudioData(arrayBuffer);
   }
 
   public async load(song: Song, baseUrl: string, autoplay = true): Promise<void> {
     const seq = ++this.loadSeq;
-    this.teardownElements();
+    this.loadAbort?.abort();
+    const controller = new AbortController();
+    this.loadAbort = controller;
 
+    this.stopSources();
+    this.instrumentalBuffer = null;
+    this.vocalBuffer = null;
+    this.isPlaying = false;
     this.isLoading = true;
     this.error = null;
     this.hasStems = Boolean(song.files.instrumental && song.files.vocals);
-    this.snapshot = { currentTime: 0, duration: song.duration ?? 0 };
+    this.duration = song.duration ?? 0;
+    this.pausedOffset = 0;
+    this.offsetAtStart = 0;
+    this.snapshot = { currentTime: 0, duration: this.duration };
     this.emitState();
-    for (const listener of this.timeListeners) {
-      listener(this.snapshot);
-    }
+    this.emitTime(true);
 
     const ctx = this.ensureContext();
-
     const primaryFilename =
       this.hasStems && song.files.instrumental
         ? song.files.instrumental
         : song.files.playback;
 
-    const primary = new Audio();
-    primary.crossOrigin = "anonymous";
-    primary.preload = "auto";
-    primary.src = songFileUrl(baseUrl, song.id, primaryFilename);
+    try {
+      const [instBuf, voxBuf] = await Promise.all([
+        this.fetchAndDecode(
+          songFileUrl(baseUrl, song.id, primaryFilename),
+          ctx,
+          controller.signal,
+        ),
+        this.hasStems && song.files.vocals
+          ? this.fetchAndDecode(
+              songFileUrl(baseUrl, song.id, song.files.vocals),
+              ctx,
+              controller.signal,
+            )
+          : Promise.resolve(null),
+      ]);
 
-    let vocal: HTMLAudioElement | null = null;
-    if (this.hasStems && song.files.vocals) {
-      vocal = new Audio();
-      vocal.crossOrigin = "anonymous";
-      vocal.preload = "auto";
-      vocal.src = songFileUrl(baseUrl, song.id, song.files.vocals);
-    }
+      if (seq !== this.loadSeq || controller.signal.aborted) return;
 
-    this.primaryEl = primary;
-    this.vocalEl = vocal;
+      this.instrumentalBuffer = instBuf;
+      this.vocalBuffer = voxBuf;
+      this.duration = voxBuf
+        ? Math.max(instBuf.duration, voxBuf.duration)
+        : instBuf.duration;
+      this.pausedOffset = 0;
+      this.isLoading = false;
+      this.applyGains(true);
+      this.emitTime(true);
+      this.emitState();
 
-    this.primarySource = ctx.createMediaElementSource(primary);
-    this.primarySource.connect(this.instrumentalGain!);
-
-    if (vocal) {
-      this.vocalSource = ctx.createMediaElementSource(vocal);
-      this.vocalSource.connect(this.vocalGain!);
-    }
-
-    this.applyGains(true);
-
-    primary.onloadedmetadata = () => {
-      if (seq !== this.loadSeq) return;
-      if (Number.isFinite(primary.duration) && primary.duration > 0) {
-        this.snapshot = { currentTime: primary.currentTime, duration: primary.duration };
-        this.emitTime(true);
+      if (autoplay) {
+        await this.play();
       }
-    };
-
-    primary.onended = () => {
-      if (seq !== this.loadSeq) return;
+    } catch (err) {
+      if (seq !== this.loadSeq || controller.signal.aborted) return;
+      this.isLoading = false;
       this.isPlaying = false;
-      this.stopTicker();
-      this.vocalEl?.pause();
+      this.error = err instanceof Error ? err.message : "Unable to load audio stream";
+      this.emitState();
+    }
+  }
+
+  private startSources(offset: number): void {
+    if (!this.ctx || !this.instrumentalBuffer || !this.instrumentalGain || !this.vocalGain) {
+      return;
+    }
+
+    this.stopSources();
+    const gen = this.playbackGen;
+
+    const clampedOffset = Math.max(0, Math.min(offset, Math.max(0, this.duration - 0.01)));
+    const instSrc = this.ctx.createBufferSource();
+    instSrc.buffer = this.instrumentalBuffer;
+    instSrc.connect(this.instrumentalGain);
+
+    let voxSrc: AudioBufferSourceNode | null = null;
+    if (this.vocalBuffer) {
+      voxSrc = this.ctx.createBufferSource();
+      voxSrc.buffer = this.vocalBuffer;
+      voxSrc.connect(this.vocalGain);
+    }
+
+    // Schedule both stems at the exact same AudioContext hardware frame
+    const when = this.ctx.currentTime + 0.015;
+    this.startedAtCtxTime = when;
+    this.offsetAtStart = clampedOffset;
+    this.pausedOffset = clampedOffset;
+
+    instSrc.onended = () => {
+      if (gen !== this.playbackGen || !this.isPlaying) return;
+      this.isPlaying = false;
+      this.pausedOffset = 0;
+      this.stopSources();
+      this.emitTime(true);
       this.emitState();
       for (const listener of this.endedListeners) {
         listener();
       }
     };
 
-    primary.onerror = () => {
-      if (seq !== this.loadSeq) return;
-      this.isLoading = false;
-      this.isPlaying = false;
-      this.error = "Unable to load audio stream";
-      this.emitState();
-    };
+    this.instrumentalSource = instSrc;
+    this.vocalSource = voxSrc;
 
-    const waitReady = (el: HTMLAudioElement) =>
-      new Promise<void>((resolve) => {
-        if (el.readyState >= 3) {
-          resolve();
-          return;
-        }
-        const onReady = () => {
-          cleanup();
-          resolve();
-        };
-        const onErr = () => {
-          cleanup();
-          resolve();
-        };
-        const cleanup = () => {
-          el.removeEventListener("canplay", onReady);
-          el.removeEventListener("error", onErr);
-        };
-        el.addEventListener("canplay", onReady, { once: true });
-        el.addEventListener("error", onErr, { once: true });
-      });
+    instSrc.start(when, clampedOffset);
+    voxSrc?.start(when, clampedOffset);
 
-    await Promise.all([waitReady(primary), vocal ? waitReady(vocal) : Promise.resolve()]);
-    if (seq !== this.loadSeq) return;
-
-    this.isLoading = false;
-    this.emitTime(true);
+    this.isPlaying = true;
+    this.error = null;
+    this.startTicker();
     this.emitState();
-
-    if (autoplay) {
-      await this.play();
-    }
   }
 
   public async play(): Promise<void> {
-    if (!this.primaryEl) return;
+    if (!this.instrumentalBuffer) return;
     const ctx = this.ensureContext();
     if (ctx.state === "suspended") {
       await ctx.resume();
     }
 
-    if (this.vocalEl) {
-      this.vocalEl.currentTime = this.primaryEl.currentTime;
-    }
-
-    try {
-      await Promise.all([
-        this.primaryEl.play(),
-        this.vocalEl ? this.vocalEl.play() : Promise.resolve(),
-      ]);
-      this.isPlaying = true;
-      this.error = null;
-      this.startTicker();
-      this.emitState();
-    } catch (err) {
-      this.isPlaying = false;
-      this.error = err instanceof Error ? err.message : "Playback failed";
-      this.emitState();
-    }
+    const startOffset =
+      this.pausedOffset >= this.duration - 0.05 ? 0 : this.pausedOffset;
+    this.startSources(startOffset);
   }
 
   public pause(): void {
-    this.primaryEl?.pause();
-    this.vocalEl?.pause();
+    if (!this.isPlaying) return;
+    this.pausedOffset = this.getCurrentTime();
     this.isPlaying = false;
-    this.stopTicker();
+    this.stopSources();
     this.emitTime(true);
     this.emitState();
   }
@@ -324,19 +351,15 @@ export class StemAudioEngine {
   }
 
   public seek(timeSeconds: number): void {
-    if (!this.primaryEl) return;
-    const maxDuration = Number.isFinite(this.primaryEl.duration)
-      ? this.primaryEl.duration
-      : this.snapshot.duration;
-    const clamped = Math.max(0, Math.min(timeSeconds, maxDuration || timeSeconds));
+    if (!this.instrumentalBuffer) return;
+    const clamped = Math.max(0, Math.min(timeSeconds, this.duration));
+    this.pausedOffset = clamped;
+    this.offsetAtStart = clamped;
 
-    this.primaryEl.currentTime = clamped;
-    if (this.vocalEl) {
-      this.vocalEl.currentTime = clamped;
-    }
-    this.snapshot = { currentTime: clamped, duration: maxDuration || this.snapshot.duration };
-    for (const listener of this.timeListeners) {
-      listener(this.snapshot);
+    if (this.isPlaying) {
+      this.startSources(clamped);
+    } else {
+      this.emitTime(true);
     }
   }
 
@@ -358,19 +381,10 @@ export class StemAudioEngine {
   private startTicker(): void {
     if (this.rafId !== null) return;
     const tick = () => {
-      if (!this.isPlaying || !this.primaryEl) {
+      if (!this.isPlaying) {
         this.rafId = null;
         return;
       }
-
-      // Keep vocal stem tightly locked to instrumental stem
-      if (this.vocalEl && !this.vocalEl.paused) {
-        const drift = Math.abs(this.vocalEl.currentTime - this.primaryEl.currentTime);
-        if (drift > 0.045) {
-          this.vocalEl.currentTime = this.primaryEl.currentTime;
-        }
-      }
-
       this.emitTime(false);
       this.rafId = requestAnimationFrame(tick);
     };
@@ -385,7 +399,10 @@ export class StemAudioEngine {
   }
 
   public destroy(): void {
-    this.teardownElements();
+    this.loadAbort?.abort();
+    this.stopSources();
+    this.instrumentalBuffer = null;
+    this.vocalBuffer = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
