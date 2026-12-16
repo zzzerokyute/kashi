@@ -1,17 +1,15 @@
 [package]
-name = "app"
+name = "kashi"
 version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+description = "Local-first synced lyrics, romanization, translation, and karaoke desktop player"
+authors = ["zzzerokyute"]
+license = "MIT"
+repository = "https://github.com/zzzerokyute/kashi"
 edition = "2024"
 rust-version = "1.92"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
-name = "app_lib"
+name = "kashi_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -23,3 +21,9 @@ serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
 tauri = { version = "2.13.1", features = [] }
 tauri-plugin-log = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

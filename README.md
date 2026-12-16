@@ -21,7 +21,8 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#keyboard-shortcuts">Shortcuts</a> ·
   <a href="#quick-start">Quick Start</a> ·
-  <a href="#production-bundling">Bundling</a>
+  <a href="#supported-pre-release-targets">Pre-Release Targets</a> ·
+  <a href="#local-release-flow--requirements">Release Flow</a>
 </p>
 
 </div>
@@ -129,24 +130,56 @@ pnpm build
 cargo check --manifest-path src-tauri/Cargo.toml
 ```
 
-## Production Bundling & Local Releases
+## Supported Pre-Release Targets
 
-Kashi supports **macOS**, **Windows**, and **Linux** builds. Stage a standalone `utakit` virtual environment plus `ffmpeg` and `crispasr` into `src-tauri/resources/` before building the desktop bundle (ML models remain lazily downloaded on first song processing):
+| Host Triplet | OS & Architecture | Bundle Formats | Build Host | Script |
+| --- | --- | --- | --- | --- |
+| `aarch64-apple-darwin` | macOS (Apple Silicon) | `.dmg`, `.app` | Native macOS | `pnpm tauri:build:macos-arm64` |
+| `x86_64-apple-darwin` | macOS (Intel) | `.dmg`, `.app` | Native macOS (`rustup target add x86_64-apple-darwin`) | `pnpm tauri:build:macos-x64` |
+| `universal-apple-darwin` | macOS (Universal) | `.dmg`, `.app` | Native macOS | `pnpm tauri:build:macos-universal` |
+| `x86_64-pc-windows-msvc` | Windows 10/11 (x64) | `.exe` (NSIS), `.msi` | Windows VM / MSVC | `pnpm tauri:build:win-x64` |
+| `aarch64-pc-windows-msvc` | Windows 11 (ARM64) | `.exe` (NSIS), `.msi` | VMPal `default-windows` | `pnpm tauri:build:win-arm64` |
+| `aarch64-unknown-linux-gnu` | Linux (ARM64) | `.deb`, `.rpm`, `.AppImage` | VMPal `default-linux-ubuntu` | `pnpm tauri:build:linux-arm64` |
+| `x86_64-unknown-linux-gnu` | Linux (x64) | `.deb`, `.rpm`, `.AppImage` | Linux x64 host / container | `pnpm tauri:build:linux-x64` |
 
-```bash
-# macOS / Linux
-./scripts/bundle-utakit.sh
-pnpm tauri:build
-```
+## Local Release Flow & Requirements
 
-```powershell
-# Windows (PowerShell)
-.\scripts\bundle-utakit.ps1
-pnpm tauri:build
-```
+### 1. Build Prerequisites
 
-Publish built installers/archives directly from your machine via GitHub CLI:
+- **All platforms**: `node >= 24`, `pnpm`, `rust` (`>= 1.92`), and target Rust toolchains (`rustup target add <triplet>`).
+- **macOS**: Xcode Command Line Tools (`xcode-select --install`).
+- **Windows**: Visual Studio Build Tools (MSVC + Windows SDK) and WebView2 Runtime.
+- **Linux (Ubuntu/Debian)**:
+  ```bash
+  sudo apt-get update && sudo apt-get install -y \
+    libwebkit2gtk-4.1-dev build-essential curl wget file \
+    libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  ```
 
-```bash
-gh release create v0.1.0 src-tauri/target/release/bundle/**/* --generate-notes
-```
+### 2. End-User Runtime Requirements
+
+- **Lightweight pre-release installers** (default `pnpm tauri:build:*`): Kashi spawns `utakit serve` locally on first launch via `uvx` and lazily downloads ML weights (`Mel-Band RoFormer`, `MMS_FA`, `faster-whisper`, `MADLAD-400`) on first song processing. End users need `uv`, `ffmpeg`, and `crispasr` available on `PATH` (or via `mise`).
+- **Self-contained standalone bundles** (optional): Run the bundling script before `tauri:build` to embed a standalone `utakit` venv + `ffmpeg` + `crispasr` into `src-tauri/resources/` (ML weights still download lazily on first use):
+  - macOS / Linux: `./scripts/bundle-utakit.sh`
+  - Windows (PowerShell): `.\scripts\bundle-utakit.ps1`
+
+### 3. Build & Publish Pre-Release Locally
+
+1. Verify types, lint, static export, and Rust compilation:
+   ```bash
+   pnpm run typecheck && pnpm lint && pnpm build
+   cargo check --manifest-path src-tauri/Cargo.toml
+   ```
+2. Build installers on each target host (native Mac + VMPal Windows/Ubuntu VMs):
+   ```bash
+   pnpm tauri:build:macos-universal   # outputs in src-tauri/target/universal-apple-darwin/release/bundle/
+   pnpm tauri:build:win-arm64         # or win-x64 in Windows VM
+   pnpm tauri:build:linux-arm64       # in Ubuntu VM
+   ```
+3. Collect the built installers (`.dmg`, `.exe`/`.msi`, `.deb`/`.AppImage`) into a local `dist-release/` folder and publish a GitHub pre-release directly from this machine:
+   ```bash
+   gh release create v0.1.0-alpha.1 dist-release/* \
+     --prerelease \
+     --title "Kashi v0.1.0-alpha.1" \
+     --generate-notes
+   ```

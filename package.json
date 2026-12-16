@@ -1,12 +1,26 @@
 {
   "name": "kashi",
   "version": "0.1.0",
+  "description": "Local-first synced lyrics, romanization, translation, and karaoke desktop player",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/zzzerokyute/kashi.git"
+  },
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "typecheck": "tsc --noEmit",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
+    "tauri:build:macos-arm64": "tauri build --target aarch64-apple-darwin",
+    "tauri:build:macos-x64": "tauri build --target x86_64-apple-darwin",
+    "tauri:build:macos-universal": "tauri build --target universal-apple-darwin",
+    "tauri:build:win-x64": "tauri build --target x86_64-pc-windows-msvc",
+    "tauri:build:win-arm64": "tauri build --target aarch64-pc-windows-msvc",
+    "tauri:build:linux-arm64": "tauri build --target aarch64-unknown-linux-gnu",
+    "tauri:build:linux-x64": "tauri build --target x86_64-unknown-linux-gnu",
     "start": "next start",
     "lint": "eslint"
   },
