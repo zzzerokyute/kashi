@@ -1,106 +1,53 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { usePlayer } from "@/lib/player-store";
-import { songFileUrl } from "@/lib/utakit-client";
 
-const blurredArtworkCache = new Map<string, string>();
-
-async function buildBlurredArtworkDataUrl(imageUrl: string): Promise<string | null> {
-  if (blurredArtworkCache.has(imageUrl)) {
-    return blurredArtworkCache.get(imageUrl)!;
-  }
-
-  try {
-    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-      const el = new Image();
-      el.crossOrigin = "anonymous";
-      el.onload = () => resolve(el);
-      el.onerror = () => reject(new Error("Failed to load artwork"));
-      el.src = imageUrl;
-    });
-
-    const size = 96;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return null;
-
-    // Overdraw by 24px on every side so blur kernel never pulls transparent/black borders
-    ctx.filter = "blur(18px) saturate(155%) brightness(0.64)";
-    ctx.drawImage(img, -24, -24, size + 48, size + 48);
-
-    const dataUrl = canvas.toDataURL("image/jpeg", 0.88);
-    blurredArtworkCache.set(imageUrl, dataUrl);
-    return dataUrl;
-  } catch {
-    return null;
-  }
-}
+const NOISE_SVG_DATA_URI =
+  "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")";
 
 export function AmbientBackground() {
-  const { backend, activeSong } = usePlayer();
-  const [bgState, setBgState] = useState<{ thumbUrl: string; dataUrl: string } | null>(
-    null,
-  );
-
-  const thumbUrl =
-    activeSong?.files.thumbnail && backend.baseUrl
-      ? songFileUrl(backend.baseUrl, activeSong.id, activeSong.files.thumbnail)
-      : null;
-
-  useEffect(() => {
-    if (!thumbUrl) return;
-    let cancelled = false;
-
-    void buildBlurredArtworkDataUrl(thumbUrl).then((dataUrl) => {
-      if (!cancelled && dataUrl) {
-        setBgState({ thumbUrl, dataUrl });
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [thumbUrl]);
-
-  const bgImage = thumbUrl && bgState?.thumbUrl === thumbUrl ? bgState.dataUrl : null;
+  const { palette } = usePlayer();
+  const paletteKey = `${palette.base}-${palette.primary}-${palette.secondary}-${palette.tertiary}`;
 
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 overflow-hidden"
-      style={{
-        background:
-          "linear-gradient(145deg, #2b2726 0%, #1d1b1b 55%, #262221 100%)",
-      }}
+      style={{ backgroundColor: palette.base }}
     >
+      {/* Single oversized seamless multi-stop mesh gradient — zero seams, 120fps GPU drift */}
       <AnimatePresence mode="sync">
-        {bgImage && (
-          <motion.img
-            key={bgImage}
-            src={bgImage}
-            alt=""
-            initial={{ opacity: 0, scale: 1.12 }}
-            animate={{ opacity: 1, scale: 1.16 }}
-            exit={{ opacity: 0 }}
-            transition={{
-              opacity: { duration: 1.1, ease: "easeOut" },
-              scale: { duration: 18, repeat: Infinity, repeatType: "reverse", ease: "easeInOut" },
-            }}
-            className="absolute inset-0 h-full w-full object-cover will-change-transform"
-          />
-        )}
+        <motion.div
+          key={paletteKey}
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 1.1, ease: "easeOut" }}
+          className="animate-orb-a absolute -inset-[22%] will-change-transform"
+          style={{
+            backgroundImage: [
+              `radial-gradient(62% 62% at 24% 26%, ${palette.primary} 0%, transparent 72%)`,
+              `radial-gradient(58% 64% at 78% 28%, ${palette.secondary} 0%, transparent 74%)`,
+              `radial-gradient(66% 58% at 48% 82%, ${palette.tertiary} 0%, transparent 74%)`,
+              `linear-gradient(155deg, ${palette.base} 0%, ${palette.secondary} 52%, ${palette.base} 100%)`,
+            ].join(", "),
+          }}
+        />
       </AnimatePresence>
 
-      {/* Uniform soft readability wash so white lyrics & Liquid Glass stay crisp */}
+      {/* Subtle static dithering grain eliminates 8-bit sRGB gradient banding */}
+      <div
+        className="absolute inset-0 opacity-[0.035] mix-blend-overlay"
+        style={{ backgroundImage: NOISE_SVG_DATA_URI }}
+      />
+
+      {/* Soft readability vignette */}
       <div
         className="absolute inset-0"
         style={{
           background:
-            "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.16) 0%, rgba(0,0,0,0.38) 100%)",
+            "radial-gradient(ellipse at 50% 45%, rgba(0,0,0,0.06) 0%, rgba(0,0,0,0.34) 100%)",
         }}
       />
     </div>
